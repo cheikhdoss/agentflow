@@ -13,61 +13,40 @@ Elle permet de **dessiner un agent IA sur un canevas visuel** (React Flow), de *
 
 ---
 
-## Découverte de l'interface et étapes du flux AgentFlow
+## Architecture complète du système
 
-### 1. La barre d'outils supérieure
-La barre d'outils permet de renommer le workflow, de lancer la **validation côté serveur** (`POST /workflows/{id}/validate`), de **sauvegarder** en base SQLite (`PUT /workflows/{id}`), d'**exporter / importer** le workflow au format JSON et d'ouvrir ou fermer le panneau de chat.
-
-![Barre d'outils AgentFlow](docs/screenshots/part-toolbar.png)
+![Architecture complète AgentFlow](docs/architecture-agentflow.png)
 
 ---
 
-### 2. La palette et les 5 blocs du workflow
-Depuis la colonne de gauche, l'utilisateur gère ses fichiers workflow, règle l'URL de connexion API (`http://localhost:8000`) et glisse-dépose les **5 blocs** sur le canevas :
+## Les 5 blocs du workflow et les outils
 
-![Palette des 5 blocs AgentFlow](docs/screenshots/part-palette.png)
-
-| Bloc | Type JSON | Rôle | Fonctions / Paramètres clés |
+| Bloc | Type JSON | Rôle | Configuration & Fonctions |
 | :--- | :--- | :--- | :--- |
-| **Entrée** | `input` | Point d'entrée utilisateur | Message d'accueil affiché au démarrage |
-| **Agent IA** | `agent` | Cerveau ReAct (LangGraph) | Modèle (`NVIDIA NIM`, `Gemini`, `Ollama`), prompt système, température, max itérations, mémoire |
-| **Excel (`Tool01`)** | `excel_tool` | Manipule les `.xlsx` (`openpyxl`) | 5 fonctions : `excel_lister_feuilles`, `excel_lire_plage` (max 500 lignes, `data_only=True`), `excel_ecrire_cellules`, `excel_ajouter_feuille`, `excel_creer_classeur` |
-| **Fichiers (`Tool02`)** | `fs_tool` | Gère le dossier de travail | 6 fonctions : `fs_lister`, `fs_lire_texte` (max 20 Ko), `fs_ecrire_texte`, `fs_creer_dossier`, `fs_deplacer`, `fs_supprimer` (désactivé par défaut) |
+| **Entrée** | `input` | Reçoit le message de l'utilisateur | Message d'accueil |
+| **Agent IA** | `agent` | Raisonne en boucle ReAct (LangGraph) | Modèle (`NVIDIA NIM`, `Gemini`, `Ollama`), prompt système, température, max itérations, mémoire (`SqliteSaver`) |
+| **Tool01 — Excel** | `excel_tool` | Lit et écrit des classeurs `.xlsx` (`openpyxl`) | `excel_lister_feuilles`, `excel_lire_plage` (max 500 lignes, `data_only=True`), `excel_ecrire_cellules`, `excel_ajouter_feuille`, `excel_creer_classeur` |
+| **Tool02 — Fichiers** | `fs_tool` | Gère les fichiers dans le dossier de travail | `fs_lister`, `fs_lire_texte` (max 20 Ko), `fs_ecrire_texte`, `fs_creer_dossier`, `fs_deplacer`, `fs_supprimer` (désactivé par défaut) |
 | **Sortie** | `output` | Affiche la réponse finale | Format `markdown` ou `text` |
 
----
-
-### 3. Le canevas React Flow et le câblage des poignées
-Sur le canevas central, l'utilisateur relie **Entrée → Agent IA → Sortie**, et connecte **Excel** et **Fichiers** sur la poignée dédiée **`Outils`** en bas de l'Agent IA. Les contrôles de zoom et la MiniMap facilitent la navigation ; pendant l'exécution, le bloc actif s'illumine en direct.
-
-![Canevas React Flow avec les 5 blocs reliés](docs/screenshots/part-canvas.png)
-
----
-
-### 4. L'inspecteur latéral — Configuration des blocs
-
-#### Configuration du bloc Agent IA
-En cliquant sur le bloc **Agent IA**, l'inspecteur droit permet de choisir le fournisseur/modèle (NVIDIA NIM, Gemini, Ollama), de rédiger les instructions système, d'ajuster la température, le nombre d'étapes maximales et d'activer la mémoire (checkpointer SQLite).
-
-![Inspecteur du bloc Agent IA](docs/screenshots/part-inspector-agent.png)
-
-#### Configuration des outils et règles de sécurité (Bac à sable)
-En cliquant sur **Excel** (ou **Fichiers**), l'inspecteur configure le **dossier racine** (`workspace`) dans lequel l'outil est enfermé. Toute tentative de sortie (`../` ou chemin absolu) est bloquée par `chemin_sur()`. Les cases à cocher contrôlent les droits d'écriture et la **validation humaine avant écriture**.
-
-![Inspecteur du bloc Tool01 Excel](docs/screenshots/part-inspector-excel.png)
+### Règles de sécurité obligatoires
+* **Bac à sable (`chemin_sur`)** : tout chemin est résolu et vérifié sous la racine du bloc ; toute tentative de sortie (`../` ou chemin absolu) est bloquée.
+* **Liste blanche d'extensions & plafonds** : lecture Excel plafonnée à 500 lignes, lecture texte plafonnée à 20 Ko.
+* **Erreurs lisibles** : aucune exception ne fait planter l'agent ; les erreurs deviennent des messages exploitables par le modèle.
+* **Validation humaine (HITL)** : si `human_review = true`, toute fonction d'écriture déclenche une pause `interrupt()` sauvegardée dans SQLite jusqu'à approbation ou refus.
 
 ---
 
-### 5. Exécution en direct (SSE), Trace et Validation humaine (HITL)
-Le panneau **Tester le workflow** permet d'envoyer une instruction (par exemple sur `workspace/notes_M2GL.xlsx`), de suivre en temps réel chaque étape via **SSE** (`GET /runs/{run_id}/events` : `node_start`, `tool_call`, `tool_result`, `interrupt`, `message`, `end`) et de consulter l'**Historique** des exécutions (`GET /workflows/{id}/runs`).
+## Les étapes d'exécution (de l'UI au graphe LangGraph)
 
-Lorsqu'un outil d'écriture est appelé avec `human_review = true`, LangGraph met le graphe en pause (`interrupt()`). L'utilisateur approuve ou refuse l'action (`POST /runs/{run_id}/decision`) pour reprendre l'exécution.
-
-![Panneau Chat et exécution en direct](docs/screenshots/part-chat.png)
+1. **Édition & Câblage** : l'utilisateur glisse les blocs sur le canevas React Flow, relie `Entrée → Agent IA → Sortie`, et connecte `Excel` et `Fichiers` sur la poignée **`tools`** de l'Agent.
+2. **Validation & Sauvegarde** : le bouton **Valider** appelle `POST /workflows/{id}/validate` (validation Pydantic + vérification des liens et dossiers racines) et `PUT /workflows/{id}` enregistre le JSON dans SQLite.
+3. **Compilation & Exécution SSE** : `POST /workflows/{id}/runs` compile le JSON en `StateGraph` (`modele` ↔ `outils` via `validation`), puis `GET /runs/{run_id}/events` diffuse les événements en direct (`node_start`, `tool_call`, `tool_result`, `interrupt`, `message`, `end`).
+4. **Pause & Reprise (HITL)** : sur un événement `interrupt`, l'utilisateur approuve ou refuse l'écriture (`POST /runs/{run_id}/decision`) et le checkpointer SQLite reprend l'exécution sur le même `thread_id`.
 
 ---
 
-## Architecture du dépôt
+## Structure du dépôt
 
 ```text
 agentflow/
@@ -83,7 +62,8 @@ agentflow/
 ├── frontend/                 # Interface React 19 + Vite + @xyflow/react + Zustand + Tailwind
 │   ├── src/api/agentflowApi.ts
 │   └── .env.example
-└── docs/screenshots/         # Captures d'écran recadrées par fonctionnalité
+└── docs/
+    └── architecture-agentflow.png  # Diagramme d'architecture complet (Koboyo)
 ```
 
 ---
