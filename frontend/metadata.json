@@ -1,0 +1,6 @@
+{
+  "name": "AgentFlow",
+  "description": "Constructeur visuel no-code d'agents IA avec React Flow, streaming SSE temps réel et validation Human-in-the-Loop.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

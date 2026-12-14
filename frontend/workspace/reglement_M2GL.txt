@@ -1,0 +1,4 @@
+Scolarité ISI M2GL — Règles de délibération
+- Moyenne calculée sur les 3 matières : Maths, Agents_IA, Genie_Logiciel.
+- Classement décroissant par moyenne générale.
+- Présenter les résultats clairement en tableau Markdown dans le chat.
