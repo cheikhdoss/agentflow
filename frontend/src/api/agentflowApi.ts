@@ -26,7 +26,7 @@ export const FASTAPI_LOCAL_URL = 'http://localhost:8000';
 
 const ENV_API_BASE_URL =
   (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/+$/, '') ||
-  BUILTIN_API_BASE;
+  FASTAPI_LOCAL_URL;
 
 export function getDefaultApiBaseUrl(): string {
   try {

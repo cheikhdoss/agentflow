@@ -85,8 +85,18 @@ def valider_workflow(wf: Workflow) -> list[dict[str, str]]:
 
 
 def creer_modele(config: AgentConfig) -> BaseChatModel:
-    """Instancie le LLM decrit par le bloc Agent (Gemini par defaut, ou Ollama)."""
+    """Instancie le LLM decrit par le bloc Agent (NVIDIA NIM, Ollama ou Gemini)."""
     nom = config.model.strip()
+    if nom.startswith("nvidia:"):
+        import os
+        from langchain_openai import ChatOpenAI
+
+        return ChatOpenAI(
+            model=nom.removeprefix("nvidia:"),
+            temperature=config.temperature,
+            base_url="https://integrate.api.nvidia.com/v1",
+            api_key=os.getenv("NVIDIA_API_KEY", ""),
+        )
     if nom.startswith("ollama:"):
         from langchain_ollama import ChatOllama
 

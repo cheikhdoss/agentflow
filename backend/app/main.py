@@ -296,3 +296,34 @@ def historique_runs(wf_id: str):
         return [dict(r) for r in rows]
     finally:
         conn.close()
+
+
+def _lister_workspace(racine: Path = Path("workspace")) -> dict[str, Any]:
+    racine.mkdir(parents=True, exist_ok=True)
+    files: list[dict[str, Any]] = []
+    for item in sorted(racine.rglob("*")):
+        rel = item.relative_to(racine).as_posix()
+        stat = item.stat()
+        files.append(
+            {
+                "name": item.name,
+                "relativePath": rel,
+                "type": "directory" if item.is_dir() else "file",
+                "size": 0 if item.is_dir() else stat.st_size,
+                "updatedAt": datetime.fromtimestamp(stat.st_mtime, tz=timezone.utc).isoformat(),
+            }
+        )
+    return {"root": str(racine), "files": files}
+
+
+@app.get("/workspace")
+def lister_workspace():
+    return _lister_workspace()
+
+
+@app.post("/workspace/reset")
+def reinitialiser_workspace():
+    from seed_demo import main as seed_main
+
+    seed_main()
+    return _lister_workspace()
