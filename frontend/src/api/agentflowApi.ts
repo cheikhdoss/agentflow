@@ -1,5 +1,6 @@
 import type {
   AgentNodeData,
+  ApprovalMode,
   ExcelToolNodeData,
   FsToolNodeData,
   InterruptPayload,
@@ -138,16 +139,18 @@ export async function startRun(
     threadId?: string;
     history?: Array<{ role: 'user' | 'assistant'; content: string }>;
     allowOffTopic?: boolean;
+    approvalMode?: ApprovalMode;
   }
 ): Promise<RunStartResponse> {
-  const body: Record<string, unknown> = { message };
-  if (baseUrl === BUILTIN_API_BASE) {
-    body.allow_off_topic = Boolean(options?.allowOffTopic);
-    if (options?.threadId) {
-      body.thread_id = options.threadId;
-      if (options.history && options.history.length > 0) {
-        body.history = options.history;
-      }
+  const body: Record<string, unknown> = {
+    message,
+    allow_off_topic: Boolean(options?.allowOffTopic),
+    approval_mode: options?.approvalMode ?? 'write',
+  };
+  if (options?.threadId) {
+    body.thread_id = options.threadId;
+    if (options.history && options.history.length > 0) {
+      body.history = options.history;
     }
   }
   return requestJson<RunStartResponse>(
@@ -201,6 +204,27 @@ export async function resetWorkspaceFiles(
     baseUrl,
     '/workspace/reset',
     { method: 'POST' }
+  );
+}
+
+export async function uploadWorkspaceFile(
+  baseUrl: string,
+  file: File
+): Promise<{ root: string; files: WorkspaceFileItem[] }> {
+  const buffer = await file.arrayBuffer();
+  const bytes = new Uint8Array(buffer);
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 1) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  const content_base64 = window.btoa(binary);
+  return requestJson<{ root: string; files: WorkspaceFileItem[] }>(
+    baseUrl,
+    '/workspace/upload',
+    {
+      method: 'POST',
+      body: JSON.stringify({ filename: file.name, content_base64 }),
+    }
   );
 }
 

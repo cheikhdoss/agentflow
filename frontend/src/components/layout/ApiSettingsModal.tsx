@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Check, Copy, Cpu, RefreshCw, Server, X } from 'lucide-react';
 import { BUILTIN_API_BASE, FASTAPI_LOCAL_URL } from '../../api/agentflowApi';
 import { useWorkflowStore } from '../../store/useWorkflowStore';
+import { GlassButton } from '../liquid-glass/glass-button';
 
 interface ApiSettingsModalProps {
   open: boolean;
@@ -42,19 +43,19 @@ export function ApiSettingsModal({ open, onClose }: ApiSettingsModalProps) {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-neutral-950/30 backdrop-blur-[2px] p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/35 backdrop-blur-xs p-4"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-md bg-white border border-neutral-200 rounded-2xl shadow-xl p-6 space-y-5"
+        className="w-full max-w-md bg-white border border-zinc-200 rounded-3xl shadow-[0_24px_60px_-15px_rgba(0,0,0,0.2)] p-6 space-y-5"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-4">
           <div>
-            <h2 className="font-display text-base font-semibold text-neutral-900">
+            <h2 className="font-display text-base font-semibold tracking-tight text-zinc-950">
               Moteur d’exécution IA
             </h2>
-            <p className="text-xs text-neutral-500 mt-1">
+            <p className="text-xs text-zinc-500 mt-1">
               Choisissez le moteur qui exécute vos workflows et outils.
             </p>
           </div>
@@ -62,7 +63,7 @@ export function ApiSettingsModal({ open, onClose }: ApiSettingsModalProps) {
             type="button"
             onClick={onClose}
             aria-label="Fermer"
-            className="p-1.5 text-neutral-400 hover:text-neutral-900 hover:bg-neutral-100 rounded-lg transition-colors"
+            className="p-1.5 text-zinc-400 hover:text-zinc-900 hover:bg-zinc-100 rounded-xl transition-colors"
           >
             <X className="w-4 h-4" />
           </button>
@@ -72,23 +73,22 @@ export function ApiSettingsModal({ open, onClose }: ApiSettingsModalProps) {
           <button
             type="button"
             onClick={() => setMode('builtin')}
-            className={`w-full p-3.5 rounded-xl border text-left transition-colors flex items-start gap-3 ${
+            className={`w-full p-3.5 rounded-2xl border text-left transition-all flex items-start gap-3 ${
               mode === 'builtin'
-                ? 'border-neutral-900 bg-neutral-50'
-                : 'border-neutral-200 hover:border-neutral-300'
+                ? 'border-zinc-950 bg-zinc-50'
+                : 'border-zinc-200 hover:border-zinc-300 bg-white'
             }`}
           >
-            <div className="w-8 h-8 rounded-lg bg-neutral-900 text-white flex items-center justify-center shrink-0 mt-0.5">
+            <div className="w-8 h-8 rounded-xl bg-zinc-950 text-white flex items-center justify-center shrink-0 mt-0.5">
               <Cpu className="w-4 h-4" />
             </div>
             <div>
-              <div className="font-display text-xs font-semibold text-neutral-900">
+              <div className="text-xs font-semibold text-zinc-950">
                 Moteur intégré · Gemini réel
               </div>
-              <p className="text-[11.5px] text-neutral-500 mt-0.5 leading-relaxed">
-                Appelle directement l’API Gemini côté serveur avec les vrais
-                outils Excel (.xlsx), Fichiers et pause HITL sur{' '}
-                <span className="font-mono">workspace/</span>.
+              <p className="text-[11.5px] text-zinc-500 mt-0.5 leading-relaxed">
+                Appelle directement l’API côté serveur avec les outils Excel (.xlsx), Fichiers et pause HITL sur{' '}
+                <span className="font-mono text-zinc-800">workspace/</span>.
               </p>
             </div>
           </button>
@@ -96,23 +96,23 @@ export function ApiSettingsModal({ open, onClose }: ApiSettingsModalProps) {
           <button
             type="button"
             onClick={() => setMode('fastapi')}
-            className={`w-full p-3.5 rounded-xl border text-left transition-colors flex items-start gap-3 ${
+            className={`w-full p-3.5 rounded-2xl border text-left transition-all flex items-start gap-3 ${
               mode === 'fastapi'
-                ? 'border-neutral-900 bg-neutral-50'
-                : 'border-neutral-200 hover:border-neutral-300'
+                ? 'border-zinc-950 bg-zinc-50'
+                : 'border-zinc-200 hover:border-zinc-300 bg-white'
             }`}
           >
-            <div className="w-8 h-8 rounded-lg bg-neutral-100 text-neutral-700 flex items-center justify-center shrink-0 mt-0.5">
+            <div className="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200/80 flex items-center justify-center shrink-0 mt-0.5">
               <Server className="w-4 h-4" />
             </div>
             <div>
-              <div className="font-display text-xs font-semibold text-neutral-900">
+              <div className="text-xs font-semibold text-zinc-950">
                 Backend Python FastAPI externe
               </div>
-              <p className="text-[11.5px] text-neutral-500 mt-0.5 leading-relaxed">
-                Connecte le frontend à votre serveur{' '}
-                <span className="font-mono">agentflow-backend</span> (LangGraph
-                + SQLite + Ollama/Gemini).
+              <p className="text-[11.5px] text-zinc-500 mt-0.5 leading-relaxed">
+                Connecte le studio à votre serveur{' '}
+                <span className="font-mono text-zinc-800">agentflow-backend</span>{' '}
+                (LangGraph + SQLite + NVIDIA NIM / Ollama / Gemini).
               </p>
             </div>
           </button>
@@ -123,7 +123,7 @@ export function ApiSettingsModal({ open, onClose }: ApiSettingsModalProps) {
             <div className="space-y-1.5">
               <label
                 htmlFor="modal_api_url"
-                className="block text-xs font-medium text-neutral-700"
+                className="block text-xs font-medium text-zinc-700"
               >
                 URL FastAPI
               </label>
@@ -133,19 +133,19 @@ export function ApiSettingsModal({ open, onClose }: ApiSettingsModalProps) {
                 value={customUrl}
                 onChange={(e) => setCustomUrl(e.target.value)}
                 placeholder="http://localhost:8000"
-                className="w-full font-mono text-xs text-neutral-900 bg-neutral-50 border border-neutral-200 rounded-xl px-3.5 py-2.5 focus:bg-white focus:outline-none focus:border-neutral-900"
+                className="w-full font-mono text-xs text-zinc-950 bg-zinc-50 border border-zinc-200 rounded-xl px-3.5 py-2.5 focus:bg-white focus:outline-none focus:border-zinc-950"
               />
             </div>
 
-            <div className="bg-neutral-50 border border-neutral-200/80 rounded-xl p-3 space-y-1.5">
+            <div className="bg-zinc-50 border border-zinc-200/80 rounded-xl p-3 space-y-1.5">
               <div className="flex items-center justify-between">
-                <span className="text-[11px] font-medium text-neutral-500">
+                <span className="text-[11px] font-medium text-zinc-500">
                   Commande locale
                 </span>
                 <button
                   type="button"
                   onClick={() => void handleCopy()}
-                  className="inline-flex items-center gap-1 text-[11px] font-medium text-neutral-600 hover:text-neutral-900"
+                  className="inline-flex items-center gap-1 text-[11px] font-medium text-zinc-700 hover:text-zinc-950"
                 >
                   {copied ? (
                     <>
@@ -160,7 +160,7 @@ export function ApiSettingsModal({ open, onClose }: ApiSettingsModalProps) {
                   )}
                 </button>
               </div>
-              <code className="block font-mono text-[11px] text-neutral-800 break-all">
+              <code className="block font-mono text-[11px] text-zinc-800 break-all">
                 {UVICORN_CMD}
               </code>
             </div>
@@ -171,18 +171,21 @@ export function ApiSettingsModal({ open, onClose }: ApiSettingsModalProps) {
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2 text-xs font-medium text-neutral-600 hover:text-neutral-900 hover:bg-neutral-100 rounded-lg transition-colors"
+            className="px-4 py-2 text-xs font-medium text-zinc-600 hover:text-zinc-950 hover:bg-zinc-100 rounded-xl transition-colors"
           >
             Annuler
           </button>
-          <button
-            type="button"
+          <GlassButton
+            material="tinted"
+            size="sm"
+            tempo="quick"
+            icon={<RefreshCw className="w-3.5 h-3.5" />}
+            iconPosition="start"
             onClick={() => void handleSave()}
-            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-neutral-900 hover:bg-neutral-800 rounded-lg transition-colors"
+            className="bg-zinc-950 text-white"
           >
-            <RefreshCw className="w-3.5 h-3.5" />
             Appliquer
-          </button>
+          </GlassButton>
         </div>
       </div>
     </div>

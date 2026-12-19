@@ -29,6 +29,7 @@ import type {
   AgentFlowEdge,
   AgentFlowNode,
   AgentNodeData,
+  ApprovalMode,
   BlockNodeData,
   BlockType,
   ConnectionState,
@@ -139,6 +140,7 @@ interface WorkflowStoreState {
   isDirty: boolean;
 
   selectedNodeId: string | null;
+  leftPanelOpen: boolean;
   rightPanel: 'inspector' | 'chat' | null;
   chatTab: 'live' | 'history';
 
@@ -157,6 +159,7 @@ interface WorkflowStoreState {
   conversationHistory: ConversationMessage[];
   currentRunStartIndex: number;
   allowOffTopic: boolean;
+  approvalMode: ApprovalMode;
   lastUserPrompt: string | null;
   traceEvents: TraceEvent[];
   pendingInterrupt: InterruptPayload | null;
@@ -190,6 +193,8 @@ interface WorkflowStoreState {
 
   // UI
   selectNode: (nodeId: string | null) => void;
+  setLeftPanelOpen: (open: boolean) => void;
+  toggleLeftPanel: () => void;
   setRightPanel: (panel: 'inspector' | 'chat' | null) => void;
   toggleChatPanel: () => void;
   setChatTab: (tab: 'live' | 'history') => void;
@@ -206,6 +211,7 @@ interface WorkflowStoreState {
   // Real LLM Execution, SSE, HITL, History
   runWorkflow: (message: string) => Promise<void>;
   toggleAllowOffTopic: () => void;
+  setApprovalMode: (mode: ApprovalMode) => void;
   allowOffTopicAndRetry: () => Promise<void>;
   submitDecision: (approved: boolean) => Promise<void>;
   stopActiveRun: () => void;
@@ -228,7 +234,8 @@ export const useWorkflowStore = create<WorkflowStoreState>((set, get) => ({
   isDirty: false,
 
   selectedNodeId: null,
-  rightPanel: 'chat',
+  leftPanelOpen: typeof window !== 'undefined' ? window.innerWidth >= 900 : true,
+  rightPanel: typeof window !== 'undefined' ? (window.innerWidth >= 900 ? 'chat' : null) : 'chat',
   chatTab: 'live',
 
   validationErrors: [],
@@ -246,6 +253,7 @@ export const useWorkflowStore = create<WorkflowStoreState>((set, get) => ({
   conversationHistory: [],
   currentRunStartIndex: 0,
   allowOffTopic: false,
+  approvalMode: 'write',
   lastUserPrompt: null,
   traceEvents: [],
   pendingInterrupt: null,
@@ -260,8 +268,11 @@ export const useWorkflowStore = create<WorkflowStoreState>((set, get) => ({
 
   showNotice: (notice) => set({ notice }),
   clearNotice: () => set({ notice: null }),
+  setLeftPanelOpen: (open) => set({ leftPanelOpen: open }),
+  toggleLeftPanel: () => set((state) => ({ leftPanelOpen: !state.leftPanelOpen })),
   toggleAllowOffTopic: () =>
     set((state) => ({ allowOffTopic: !state.allowOffTopic })),
+  setApprovalMode: (mode) => set({ approvalMode: mode }),
   allowOffTopicAndRetry: async () => {
     const lastPrompt = get().lastUserPrompt;
     set({ allowOffTopic: true });
@@ -874,6 +885,7 @@ export const useWorkflowStore = create<WorkflowStoreState>((set, get) => ({
       threadId,
       conversationHistory,
       allowOffTopic,
+      approvalMode,
       traceEvents: existingTrace,
     } = get();
     const payload = serializeWorkflow();
@@ -918,6 +930,7 @@ export const useWorkflowStore = create<WorkflowStoreState>((set, get) => ({
         threadId: memoryEnabled ? threadId : undefined,
         history: memoryEnabled ? conversationHistory : undefined,
         allowOffTopic,
+        approvalMode,
       });
       set({
         activeRunId: run_id,

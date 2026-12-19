@@ -1,4 +1,5 @@
 import asyncio
+import base64
 import json
 import logging
 import sqlite3
@@ -6,7 +7,7 @@ import threading
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 logging.basicConfig(
     level=logging.INFO,
@@ -23,6 +24,7 @@ from pydantic import BaseModel
 
 from app.compiler import compiler, valider_workflow
 from app.schemas import Workflow
+from app.tools.sandbox import chemin_sur, verifier_extension
 
 DB_PATH = Path("agentflow.db")
 CHECKPOINT_DB_PATH = Path("agentflow_checkpoints.db")
@@ -146,10 +148,23 @@ def executer_graphe_en_flux(run_id: str, graphe: Any, entree: Any) -> None:
 
 class RunRequest(BaseModel):
     message: str
+    allow_off_topic: bool = False
+    approval_mode: Literal["turbo", "write", "all"] = "write"
+    history: list[dict[str, str]] | None = None
 
 
 class DecisionRequest(BaseModel):
     approved: bool
+
+
+class UploadFileRequest(BaseModel):
+    filename: str
+    content_base64: str
+
+
+@app.get("/health")
+def health():
+    return {"status": "ok"}
 
 
 @app.get("/workflows")
@@ -232,12 +247,31 @@ def demarrer_run(wf_id: str, body: RunRequest):
 
     cp_conn = sqlite3.connect(app.state.checkpoint_db_path, check_same_thread=False)
     saver = SqliteSaver(cp_conn)
-    graphe = compiler(wf, checkpointer=saver, llm=app.state.llm_override)
+    graphe = compiler(
+        wf,
+        checkpointer=saver,
+        llm=app.state.llm_override,
+        allow_off_topic=body.allow_off_topic,
+        approval_mode=body.approval_mode,
+    )
     RUN_GRAPHS[run_id] = graphe
+
+    messages_init = []
+    if body.history:
+        for h in body.history[-10:]:
+            role = h.get("role")
+            content = h.get("content", "")
+            if not content:
+                continue
+            if role == "assistant":
+                messages_init.append(AIMessage(content=content))
+            else:
+                messages_init.append(HumanMessage(content=content))
+    messages_init.append(HumanMessage(content=body.message))
 
     thread = threading.Thread(
         target=executer_graphe_en_flux,
-        args=(run_id, graphe, {"messages": [HumanMessage(content=body.message)]}),
+        args=(run_id, graphe, {"messages": messages_init}),
         daemon=True,
     )
     thread.start()
@@ -327,3 +361,20 @@ def reinitialiser_workspace():
 
     seed_main()
     return _lister_workspace()
+
+
+@app.post("/workspace/upload")
+def televerser_workspace(body: UploadFileRequest):
+    racine = Path("workspace")
+    racine.mkdir(parents=True, exist_ok=True)
+    try:
+        nom_propre = Path(body.filename).name
+        cible = chemin_sur(racine, nom_propre)
+        verifier_extension(cible, [".xlsx", ".csv", ".txt"])
+        donnees = base64.b64decode(body.content_base64)
+        if len(donnees) > 10 * 1024 * 1024:
+            raise ValueError("Fichier trop volumineux (max 10 Mo).")
+        cible.write_bytes(donnees)
+    except Exception as erreur:
+        raise HTTPException(status_code=400, detail=str(erreur))
+    return _lister_workspace(racine)

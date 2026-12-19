@@ -5,6 +5,9 @@ import {
   FileSpreadsheet,
   FolderOpen,
   MessageSquareText,
+  ShieldAlert,
+  ShieldCheck,
+  Zap,
 } from 'lucide-react';
 import { useWorkflowStore } from '../../store/useWorkflowStore';
 import type {
@@ -17,10 +20,10 @@ import type {
 import { NodeFrame } from './NodeFrame';
 
 const handleClass =
-  '!w-3 !h-3 !bg-white !border-2 !border-neutral-400 hover:!border-neutral-900';
+  '!w-3 !h-3 !bg-white !border-2 !border-zinc-900 hover:!border-emerald-500 hover:!bg-emerald-500';
 
 const toolHandleClass =
-  '!w-3 !h-3 !bg-neutral-900 !border-2 !border-white shadow-xs';
+  '!w-3 !h-3 !bg-emerald-500 !border-2 !border-white shadow-xs';
 
 export function InputNode({ id, data, selected }: NodeProps) {
   const cfg = data as InputNodeData;
@@ -34,13 +37,13 @@ export function InputNode({ id, data, selected }: NodeProps) {
         title="Entrée"
         subtitle="Message utilisateur"
         icon={<MessageSquareText className="w-4 h-4" />}
-        iconToneClass="bg-sky-50 text-sky-700"
+        iconToneClass="bg-zinc-100 text-zinc-800 border border-zinc-200/80"
         selected={selected}
         liveState={isSending ? 'active' : 'idle'}
-        liveLabel={isSending ? 'Envoi vers l’Agent…' : undefined}
-        widthClass="w-[216px]"
+        liveLabel={isSending ? 'Transmission vers Agent…' : undefined}
+        widthClass="w-[224px]"
       >
-        <p className="text-[12px] text-neutral-500 line-clamp-2 leading-relaxed">
+        <p className="text-[11.5px] text-zinc-600 line-clamp-2 leading-relaxed">
           {cfg.welcome_message?.trim() || 'Démarre la conversation'}
         </p>
       </NodeFrame>
@@ -65,25 +68,25 @@ export function AgentNode({ id, data, selected }: NodeProps) {
 
   if (visualFlowStage === 'waiting_approval') {
     liveState = 'waiting';
-    liveLabel = 'En attente de validation';
+    liveLabel = 'Pause · Approbation requise';
   } else if (visualFlowStage === 'agent_thinking') {
     liveState = 'active';
-    liveLabel = 'Réflexion en cours…';
+    liveLabel = 'Réflexion LLM…';
   } else if (
     visualFlowStage === 'tool_excel_call' ||
     visualFlowStage === 'tool_fs_call'
   ) {
     liveState = 'active';
-    liveLabel = 'Appel d’un outil…';
+    liveLabel = 'Appel outil en cours…';
   } else if (
     visualFlowStage === 'tool_excel_return' ||
     visualFlowStage === 'tool_fs_return'
   ) {
     liveState = 'active';
-    liveLabel = 'Réception des données…';
+    liveLabel = 'Analyse du résultat…';
   } else if (visualFlowStage === 'agent_to_output') {
     liveState = 'active';
-    liveLabel = 'Envoi de la réponse…';
+    liveLabel = 'Rédaction réponse…';
   }
 
   return (
@@ -100,22 +103,28 @@ export function AgentNode({ id, data, selected }: NodeProps) {
         id={id}
         title="Agent IA"
         subtitle={cfg.model || 'Modèle non défini'}
+        emphasis="core"
         icon={<Cpu className="w-4 h-4" />}
-        iconToneClass="bg-neutral-900 text-white"
+        iconToneClass="bg-zinc-950 text-white"
         selected={selected}
         liveState={liveState}
         liveLabel={liveLabel}
-        widthClass="w-[264px]"
+        widthClass="w-[274px]"
       >
-        <div className="space-y-2">
-          <div className="flex items-center gap-2 text-[11.5px] text-neutral-500 font-mono tabular-nums">
-            <span>temp {Number(cfg.temperature ?? 0).toFixed(1)}</span>
-            <span aria-hidden="true">·</span>
-            <span>{cfg.max_iterations ?? 10} étapes max</span>
+        <div className="space-y-2.5">
+          <div className="grid grid-cols-2 gap-2 font-mono text-[11px] tabular-nums">
+            <div className="px-2.5 py-1 rounded-lg bg-white border border-zinc-200/80 text-zinc-700">
+              temp {Number(cfg.temperature ?? 0).toFixed(1)}
+            </div>
+            <div className="px-2.5 py-1 rounded-lg bg-white border border-zinc-200/80 text-zinc-700">
+              max {cfg.max_iterations ?? 10} étapes
+            </div>
           </div>
-          <div className="flex justify-center pt-1">
-            <span className="text-[11px] font-medium text-neutral-400">
-              Outils
+
+          <div className="flex items-center justify-between text-[11px] text-zinc-500 pt-0.5">
+            <span>{cfg.memory !== false ? 'Mémoire active' : 'Sans mémoire'}</span>
+            <span className="font-mono text-[10.5px] text-emerald-700 font-medium">
+              Outils ↓
             </span>
           </div>
         </div>
@@ -146,6 +155,7 @@ export function ExcelToolNode({ id, data, selected }: NodeProps) {
   const cfg = data as ExcelToolNodeData;
   const visualFlowStage = useWorkflowStore((s) => s.visualFlowStage);
   const visualToolName = useWorkflowStore((s) => s.visualToolName);
+  const approvalMode = useWorkflowStore((s) => s.approvalMode);
 
   const isCalling = visualFlowStage === 'tool_excel_call';
   const isReturning = visualFlowStage === 'tool_excel_return';
@@ -164,24 +174,42 @@ export function ExcelToolNode({ id, data, selected }: NodeProps) {
       <NodeFrame
         id={id}
         title="Excel"
-        subtitle={cfg.root ? `Dossier ${cfg.root}` : 'Dossier requis'}
+        subtitle={cfg.root ? `${cfg.root}/` : 'Dossier requis'}
         icon={<FileSpreadsheet className="w-4 h-4" />}
-        iconToneClass="bg-emerald-50 text-emerald-700"
+        iconToneClass="bg-emerald-50 text-emerald-700 border border-emerald-200/80"
         selected={selected}
         liveState={isRunning ? 'active' : 'idle'}
         liveLabel={
           isCalling
-            ? visualToolName || 'Lecture Excel…'
+            ? visualToolName || 'Traitement Excel…'
             : isReturning
-              ? 'Résultat envoyé à l’Agent'
+              ? 'Données retournées'
               : undefined
         }
-        widthClass="w-[216px]"
+        widthClass="w-[224px]"
       >
-        <div className="flex items-center gap-2 text-[11.5px] text-neutral-500">
-          <span>{cfg.allow_write ? 'Écriture' : 'Lecture seule'}</span>
-          <span aria-hidden="true">·</span>
-          <span>{cfg.human_review ? 'Validation' : 'Auto'}</span>
+        <div className="flex items-center justify-between gap-2 text-[11px]">
+          <span className="text-zinc-700 font-medium">
+            {cfg.allow_write ? 'Lecture + Écriture' : 'Lecture seule'}
+          </span>
+          {approvalMode === 'turbo' ? (
+            <span className="inline-flex items-center gap-1 font-mono text-[10.5px] font-medium text-emerald-700">
+              <Zap className="w-3 h-3" />
+              Turbo
+            </span>
+          ) : approvalMode === 'all' ? (
+            <span className="inline-flex items-center gap-1 font-mono text-[10.5px] font-medium text-amber-700">
+              <ShieldAlert className="w-3 h-3" />
+              HITL L+É
+            </span>
+          ) : cfg.human_review ? (
+            <span className="inline-flex items-center gap-1 font-mono text-[10.5px] font-medium text-amber-700">
+              <ShieldCheck className="w-3 h-3" />
+              HITL
+            </span>
+          ) : (
+            <span className="font-mono text-[10.5px] text-zinc-500">Auto</span>
+          )}
         </div>
       </NodeFrame>
     </div>
@@ -192,6 +220,7 @@ export function FsToolNode({ id, data, selected }: NodeProps) {
   const cfg = data as FsToolNodeData;
   const visualFlowStage = useWorkflowStore((s) => s.visualFlowStage);
   const visualToolName = useWorkflowStore((s) => s.visualToolName);
+  const approvalMode = useWorkflowStore((s) => s.approvalMode);
 
   const isCalling = visualFlowStage === 'tool_fs_call';
   const isReturning = visualFlowStage === 'tool_fs_return';
@@ -210,24 +239,42 @@ export function FsToolNode({ id, data, selected }: NodeProps) {
       <NodeFrame
         id={id}
         title="Fichiers"
-        subtitle={cfg.root ? `Dossier ${cfg.root}` : 'Dossier requis'}
+        subtitle={cfg.root ? `${cfg.root}/` : 'Dossier requis'}
         icon={<FolderOpen className="w-4 h-4" />}
-        iconToneClass="bg-amber-50 text-amber-700"
+        iconToneClass="bg-amber-50 text-amber-800 border border-amber-200/80"
         selected={selected}
         liveState={isRunning ? 'active' : 'idle'}
         liveLabel={
           isCalling
-            ? visualToolName || 'Lecture fichiers…'
+            ? visualToolName || 'Accès fichiers…'
             : isReturning
-              ? 'Résultat envoyé à l’Agent'
+              ? 'Résultat retourné'
               : undefined
         }
-        widthClass="w-[216px]"
+        widthClass="w-[224px]"
       >
-        <div className="flex items-center gap-2 text-[11.5px] text-neutral-500">
-          <span>{cfg.allow_write ? 'Écriture' : 'Lecture seule'}</span>
-          <span aria-hidden="true">·</span>
-          <span>{cfg.human_review ? 'Validation' : 'Auto'}</span>
+        <div className="flex items-center justify-between gap-2 text-[11px]">
+          <span className="text-zinc-700 font-medium">
+            {cfg.allow_write ? 'Lecture + Écriture' : 'Lecture seule'}
+          </span>
+          {approvalMode === 'turbo' ? (
+            <span className="inline-flex items-center gap-1 font-mono text-[10.5px] font-medium text-emerald-700">
+              <Zap className="w-3 h-3" />
+              Turbo
+            </span>
+          ) : approvalMode === 'all' ? (
+            <span className="inline-flex items-center gap-1 font-mono text-[10.5px] font-medium text-amber-700">
+              <ShieldAlert className="w-3 h-3" />
+              HITL L+É
+            </span>
+          ) : cfg.human_review ? (
+            <span className="inline-flex items-center gap-1 font-mono text-[10.5px] font-medium text-amber-700">
+              <ShieldCheck className="w-3 h-3" />
+              HITL
+            </span>
+          ) : (
+            <span className="font-mono text-[10.5px] text-zinc-500">Auto</span>
+          )}
         </div>
       </NodeFrame>
     </div>
@@ -255,9 +302,9 @@ export function OutputNode({ id, data, selected }: NodeProps) {
       <NodeFrame
         id={id}
         title="Sortie"
-        subtitle={cfg.format === 'text' ? 'Texte brut' : 'Format Markdown'}
+        subtitle={cfg.format === 'text' ? 'Texte brut' : 'Markdown structuré'}
         icon={<FileOutput className="w-4 h-4" />}
-        iconToneClass="bg-neutral-100 text-neutral-700"
+        iconToneClass="bg-zinc-100 text-zinc-700 border border-zinc-200/80"
         selected={selected}
         liveState={isReceiving ? 'active' : 'idle'}
         liveLabel={
@@ -267,7 +314,7 @@ export function OutputNode({ id, data, selected }: NodeProps) {
               ? 'Réponse prête'
               : undefined
         }
-        widthClass="w-[204px]"
+        widthClass="w-[210px]"
       />
     </div>
   );

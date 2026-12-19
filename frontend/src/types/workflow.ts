@@ -110,10 +110,13 @@ export interface ConversationMessage {
   content: string;
 }
 
+export type ApprovalMode = 'turbo' | 'write' | 'all';
+
 export interface ToolCallPayload {
   id: string;
   name: string;
   args: Record<string, unknown>;
+  operation?: 'read' | 'write';
 }
 
 export interface ToolResultPayload {
@@ -124,6 +127,7 @@ export interface ToolResultPayload {
 
 export interface InterruptPayload {
   type: 'human_review' | string;
+  mode?: ApprovalMode;
   tool_calls: ToolCallPayload[];
 }
 

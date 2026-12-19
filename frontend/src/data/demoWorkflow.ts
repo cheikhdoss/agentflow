@@ -10,7 +10,7 @@ import type {
 } from '../types/workflow';
 
 export const DEMO_PROMPT =
-  'Calcule la moyenne de chaque étudiant à partir de notes_M2GL.xlsx et affiche le classement complet directement dans le chat.';
+  'Calcule la moyenne de chaque étudiant dans notes_M2GL.xlsx, ajoute une colonne Moyenne, crée resultats.xlsx avec le classement, puis range les anciens fichiers dans un dossier archives.';
 
 export const DEMO_WORKFLOW: WorkflowPayload = {
   id: 'wf-notes',
@@ -32,7 +32,7 @@ export const DEMO_WORKFLOW: WorkflowPayload = {
         model: 'nvidia:nvidia/nemotron-3.5-super-vl-120b-a12b',
         temperature: 0,
         system_prompt:
-          "Tu es l'assistant de la scolarité M2GL. Lis les données demandées avec les outils Excel et Fichiers, puis affiche directement les résultats (calculs, moyennes, classements en tableau Markdown) dans le chat. Ne crée, ne modifie, ne déplace et n'archive AUCUN fichier ou dossier sauf si l'utilisateur le demande explicitement dans son message.",
+          "Tu es l'assistant de la scolarité M2GL. Utilise les outils Excel et Fichiers sur workspace/ pour accomplir toute la demande (lecture des feuilles, calcul des moyennes, écriture de la colonne Moyenne, création de resultats.xlsx et archivage dans archives/ quand demandé). Termine toujours par un résumé clair des résultats et des fichiers créés ou déplacés.",
         max_iterations: 12,
         memory: true,
       },

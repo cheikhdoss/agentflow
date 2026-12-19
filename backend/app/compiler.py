@@ -113,10 +113,24 @@ def creer_modele(config: AgentConfig) -> BaseChatModel:
     )
 
 
+GARDE_FOU_HORS_CONTEXTE = (
+    "\n\nREGLE DE GARDE-FOU STRICT (Hors contexte = OFF) :\n"
+    "Tu ne dois repondre QU'AUX demandes liees aux fichiers, classeurs Excel, notes, "
+    "dossiers ou outils configures dans ce workflow (dossier workspace/).\n"
+    "Si la demande est hors sujet (culture generale, blague, meteo, sport, politique, "
+    "recette, ou toute question sans lien avec les fichiers du workflow), "
+    "tu DOIS refuser immediatement SANS appeler aucun outil et commencer ta reponse "
+    "EXACTEMENT par le prefixe [HORS_CONTEXTE] suivi d'une phrase polie expliquant "
+    "que cette demande sort du cadre du workflow."
+)
+
+
 def compiler(
     wf: Workflow,
     checkpointer: Any = None,
     llm: BaseChatModel | None = None,
+    allow_off_topic: bool = False,
+    approval_mode: Literal["turbo", "write", "all"] = "write",
 ):
     """Compile un Workflow JSON valide en StateGraph LangGraph executable."""
     agent = wf.noeud_unique("agent")
@@ -129,18 +143,26 @@ def compiler(
     for bloc in blocs_outils:
         outils_bloc = FABRIQUES[bloc.type](bloc.data)
         outils.extend(outils_bloc)
-        if getattr(bloc.data, "human_review", False):
+        if approval_mode == "all":
+            for outil in outils_bloc:
+                outils_avec_validation.add(outil.name)
+        elif approval_mode == "write" and getattr(bloc.data, "human_review", False):
             for outil in outils_bloc:
                 if outil.name in OUTILS_ECRITURE:
                     outils_avec_validation.add(outil.name)
+        # approval_mode == "turbo" -> aucune pause HITL
 
     modele_base = llm if llm is not None else creer_modele(agent_cfg)
     modele = modele_base.bind_tools(outils) if outils else modele_base
 
+    prompt_systeme = agent_cfg.system_prompt or ""
+    if not allow_off_topic:
+        prompt_systeme = f"{prompt_systeme}{GARDE_FOU_HORS_CONTEXTE}".strip()
+
     def appeler_modele(state: Etat) -> dict[str, Any]:
         messages = state["messages"]
-        if agent_cfg.system_prompt:
-            messages = [SystemMessage(content=agent_cfg.system_prompt)] + list(messages)
+        if prompt_systeme:
+            messages = [SystemMessage(content=prompt_systeme)] + list(messages)
         reponse = modele.invoke(messages)
         return {"messages": [reponse], "iterations": 1, "decision_refusee": False}
 
@@ -168,8 +190,14 @@ def compiler(
         decision = interrupt(
             {
                 "type": "human_review",
+                "mode": approval_mode,
                 "tool_calls": [
-                    {"id": tc["id"], "name": tc["name"], "args": tc["args"]}
+                    {
+                        "id": tc["id"],
+                        "name": tc["name"],
+                        "args": tc["args"],
+                        "operation": "write" if tc["name"] in OUTILS_ECRITURE else "read",
+                    }
                     for tc in appels_sensibles
                 ],
             }

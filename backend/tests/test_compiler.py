@@ -146,3 +146,61 @@ def test_execution_bout_en_bout_avec_interruption_et_reprise(tmp_path: Path):
     final = app.invoke(Command(resume={"approved": True}), config=cfg)
     assert (tmp_path / "resume.txt").read_text(encoding="utf-8") == "OK"
     assert final["messages"][-1].content == "Resume ecrit dans resume.txt."
+
+
+def test_mode_turbo_execute_sans_interruption(tmp_path: Path):
+    llm = ModeleSimule(
+        reponses=[
+            AIMessage(
+                content="",
+                tool_calls=[
+                    {
+                        "id": "tc1",
+                        "name": "fs_ecrire_texte",
+                        "args": {"fichier": "turbo.txt", "contenu": "AUTO"},
+                    }
+                ],
+            ),
+            AIMessage(content="Fait en mode turbo."),
+        ]
+    )
+    wf = workflow_pour_dossier(tmp_path, human_review=True)
+    app = compiler(wf, checkpointer=MemorySaver(), llm=llm, approval_mode="turbo")
+    cfg = {"configurable": {"thread_id": "run-turbo"}}
+
+    final = app.invoke({"messages": [HumanMessage(content="Ecris turbo.txt")]}, config=cfg)
+    assert "__interrupt__" not in final
+    assert (tmp_path / "turbo.txt").read_text(encoding="utf-8") == "AUTO"
+    assert final["messages"][-1].content == "Fait en mode turbo."
+
+
+def test_mode_all_interrompt_aussi_les_lectures(tmp_path: Path):
+    (tmp_path / "note.txt").write_text("Bonjour M2GL", encoding="utf-8")
+    llm = ModeleSimule(
+        reponses=[
+            AIMessage(
+                content="",
+                tool_calls=[
+                    {
+                        "id": "tc1",
+                        "name": "fs_lire_texte",
+                        "args": {"fichier": "note.txt"},
+                    }
+                ],
+            ),
+            AIMessage(content="Lu : Bonjour M2GL"),
+        ]
+    )
+    wf = workflow_pour_dossier(tmp_path, human_review=False)
+    app = compiler(wf, checkpointer=MemorySaver(), llm=llm, approval_mode="all")
+    cfg = {"configurable": {"thread_id": "run-all"}}
+
+    etat = app.invoke({"messages": [HumanMessage(content="Lis note.txt")]}, config=cfg)
+    assert "__interrupt__" in etat
+    payload = etat["__interrupt__"][0].value
+    assert payload["mode"] == "all"
+    assert payload["tool_calls"][0]["name"] == "fs_lire_texte"
+    assert payload["tool_calls"][0]["operation"] == "read"
+
+    final = app.invoke(Command(resume={"approved": True}), config=cfg)
+    assert final["messages"][-1].content == "Lu : Bonjour M2GL"

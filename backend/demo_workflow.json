@@ -13,7 +13,7 @@
       "type": "agent",
       "position": {"x": 320, "y": 120},
       "data": {
-        "model": "gemini-2.5-flash",
+        "model": "nvidia:nvidia/nemotron-3.5-super-vl-120b-a12b",
         "temperature": 0,
         "system_prompt": "Tu es l'assistant de la scolarite M2GL. Utilise les outils Excel et Fichiers pour repondre exactement a la demande et termine par un resume des fichiers crees ou deplaces.",
         "max_iterations": 12,

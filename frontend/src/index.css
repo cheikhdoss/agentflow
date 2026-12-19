@@ -2,9 +2,20 @@
 @import "@xyflow/react/dist/style.css";
 
 @theme {
-  --font-display: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
-  --font-sans: "DM Sans", ui-sans-serif, system-ui, sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-display: "Geist", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Geist", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+:root {
+  color-scheme: light;
+  --af-white: #ffffff;
+  --af-gallery: #f9fafb;
+  --af-backboard: #0d0f13;
+  --af-ink: #09090b;
+  --af-muted: #52525b;
+  --af-line: #e4e4e7;
+  --af-accent: #059669;
 }
 
 @layer base {
@@ -12,9 +23,12 @@
   body,
   #root {
     height: 100%;
+    min-height: 100dvh;
+    color-scheme: light;
     font-family: var(--font-sans);
-    color: #111827;
-    background-color: #fafafa;
+    color: var(--af-ink);
+    background-color: var(--af-white);
+    caret-color: var(--af-accent);
   }
 
   h1,
@@ -29,6 +43,45 @@
   .font-mono {
     font-family: var(--font-mono);
   }
+
+  *:focus-visible {
+    outline: 2px solid #059669;
+    outline-offset: 2px;
+  }
+
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: #d4d4d8 transparent;
+  }
+
+  *::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+
+  *::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  *::-webkit-scrollbar-thumb {
+    background-color: #d4d4d8;
+    border-radius: 9999px;
+  }
+
+  *::-webkit-scrollbar-thumb:hover {
+    background-color: #a1a1aa;
+  }
+}
+
+/* Dark backboard ONLY for the React Flow canvas */
+.af-dark-backboard .react-flow {
+  color-scheme: dark !important;
+  --xy-background-color: transparent;
+  --xy-background-color-default: transparent;
+  --xy-minimap-background-color-default: rgba(255, 255, 255, 0.92);
+  --xy-controls-button-background-color-default: rgba(255, 255, 255, 0.94);
+  --xy-controls-button-color-default: #09090b;
+  background-color: transparent !important;
 }
 
 .react-flow__pane {
@@ -40,42 +93,54 @@
 }
 
 .react-flow__edge-path {
-  stroke-width: 1.65;
-  transition: stroke 160ms ease, stroke-width 160ms ease;
+  stroke-width: 1.75;
+  transition: stroke 200ms cubic-bezier(0.16, 1, 0.3, 1), stroke-width 200ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .react-flow__edge.selected .react-flow__edge-path {
-  stroke: #111827;
-  stroke-width: 2.25;
+  stroke: #ffffff;
+  stroke-width: 2.35;
 }
 
-.react-flow__controls {
-  box-shadow: 0 2px 10px rgba(17, 24, 39, 0.05);
-  border: 1px solid #e5e7eb;
-  border-radius: 12px;
+/* Pure white liquid-frosted controls floating on dark backboard */
+.af-dark-backboard .react-flow__controls {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    0 12px 32px -8px rgba(0, 0, 0, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.55);
+  border-radius: 14px;
   overflow: hidden;
-  background: #ffffff;
+  background: rgba(255, 255, 255, 0.9);
+  backdrop-filter: blur(18px) saturate(160%);
 }
 
-.react-flow__controls-button {
-  border-bottom: 1px solid #f3f4f6;
-  background: #ffffff;
-  color: #4b5563;
-  width: 32px;
-  height: 32px;
+.af-dark-backboard .react-flow__controls-button {
+  border-bottom: 1px solid rgba(9, 9, 11, 0.08);
+  background: transparent;
+  color: #18181b;
+  width: 34px;
+  height: 34px;
+  transition: background-color 150ms ease, color 150ms ease;
 }
 
-.react-flow__controls-button:hover {
-  background: #f9fafb;
-  color: #111827;
+.af-dark-backboard .react-flow__controls-button:hover {
+  background: rgba(9, 9, 11, 0.07);
+  color: #09090b;
 }
 
-.react-flow__minimap {
-  border: 1px solid #e5e7eb;
-  border-radius: 12px;
+.af-dark-backboard .react-flow__controls-button svg {
+  fill: currentColor;
+}
+
+.af-dark-backboard .react-flow__minimap {
+  border: 1px solid rgba(255, 255, 255, 0.5);
+  border-radius: 16px;
   overflow: hidden;
-  box-shadow: 0 2px 10px rgba(17, 24, 39, 0.05);
-  background: #ffffff;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.85),
+    0 14px 36px -8px rgba(0, 0, 0, 0.55);
+  background: rgba(255, 255, 255, 0.94);
+  backdrop-filter: blur(18px) saturate(150%);
 }
 
 .react-flow__node-input,
@@ -95,21 +160,32 @@
 }
 
 .react-flow__handle {
-  transition: box-shadow 150ms ease, border-color 150ms ease, background-color 150ms ease;
+  transition: box-shadow 180ms cubic-bezier(0.16, 1, 0.3, 1), border-color 180ms ease, background-color 180ms ease;
 }
 
 .react-flow__handle:hover {
-  border-color: #111827 !important;
-  box-shadow: 0 0 0 4px rgba(17, 24, 39, 0.14);
+  border-color: #059669 !important;
+  box-shadow: 0 0 0 4px rgba(5, 150, 105, 0.28);
 }
 
-/* Clean editorial markdown prose */
+/* Liquid Glass CSS fallback surface (enhanced by WebGL2 GlassLayer when active) */
+.af-glass-surface {
+  background: rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    0 16px 40px -12px rgba(0, 0, 0, 0.55);
+  backdrop-filter: blur(18px) saturate(165%);
+}
+
+/* Clean gallery light markdown prose */
 .af-markdown h1,
 .af-markdown h2,
 .af-markdown h3 {
   font-family: var(--font-display);
   font-weight: 600;
-  color: #111827;
+  color: #09090b;
+  letter-spacing: -0.02em;
   margin-top: 0.75rem;
   margin-bottom: 0.35rem;
 }
@@ -129,6 +205,7 @@
 .af-markdown p {
   margin-bottom: 0.5rem;
   line-height: 1.65;
+  color: #27272a;
 }
 
 .af-markdown ul,
@@ -136,6 +213,7 @@
   margin-left: 1.15rem;
   margin-bottom: 0.5rem;
   list-style-position: outside;
+  color: #27272a;
 }
 
 .af-markdown ul {
@@ -160,28 +238,30 @@
 
 .af-markdown th,
 .af-markdown td {
-  border-bottom: 1px solid #e5e7eb;
-  padding: 0.45rem 0.5rem;
+  border-bottom: 1px solid #e4e4e7;
+  padding: 0.45rem 0.55rem;
   text-align: left;
+  color: #18181b;
 }
 
 .af-markdown th {
   font-weight: 600;
-  color: #111827;
-  border-bottom-color: #d1d5db;
+  color: #09090b;
+  border-bottom-color: #d4d4d8;
+  background: #f9fafb;
 }
 
 .af-markdown code {
-  background-color: #f3f4f6;
-  padding: 0.1rem 0.35rem;
+  background-color: #f4f4f5;
+  padding: 0.12rem 0.38rem;
   border-radius: 5px;
   font-size: 0.82em;
-  color: #111827;
+  color: #09090b;
 }
 
 .af-markdown pre {
-  background-color: #111827;
-  color: #f9fafb;
+  background-color: #18181b;
+  color: #f4f4f5;
   padding: 0.75rem;
   border-radius: 10px;
   overflow-x: auto;

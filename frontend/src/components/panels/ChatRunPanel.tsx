@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type KeyboardEvent } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import {
@@ -15,6 +15,7 @@ import {
   Folder,
   FolderOpen,
   Loader2,
+  Paperclip,
   RefreshCw,
   RotateCcw,
   ShieldAlert,
@@ -22,19 +23,23 @@ import {
   ShieldOff,
   Square,
   Trash2,
+  Upload,
   Wrench,
   X,
+  Zap,
 } from 'lucide-react';
-import { BUILTIN_API_BASE } from '../../api/agentflowApi';
+import { BUILTIN_API_BASE, uploadWorkspaceFile } from '../../api/agentflowApi';
 import { DEMO_PROMPT } from '../../data/demoWorkflow';
 import { useWorkflowStore } from '../../store/useWorkflowStore';
 import type {
   AgentNodeData,
+  ApprovalMode,
   InputNodeData,
   OutputNodeData,
   RunHistoryItem,
   TraceEvent,
 } from '../../types/workflow';
+import { GlassButton } from '../liquid-glass/glass-button';
 
 interface ChatRunPanelProps {
   onOpenApiSettings: () => void;
@@ -53,6 +58,43 @@ const TOOL_HUMAN_LABELS: Record<string, string> = {
   fs_deplacer: 'Déplacer un fichier',
   fs_supprimer: 'Supprimer un fichier',
 };
+
+const WRITE_TOOLS = new Set([
+  'excel_ecrire_cellules',
+  'excel_ajouter_feuille',
+  'excel_creer_classeur',
+  'fs_ecrire_texte',
+  'fs_creer_dossier',
+  'fs_deplacer',
+  'fs_supprimer',
+]);
+
+function isWriteCall(tc: { name: string; operation?: 'read' | 'write' }): boolean {
+  if (tc.operation) return tc.operation === 'write';
+  return WRITE_TOOLS.has(tc.name);
+}
+
+const APPROVAL_MODE_OPTIONS: Array<{
+  id: ApprovalMode;
+  label: string;
+  hint: string;
+}> = [
+  {
+    id: 'turbo',
+    label: 'Turbo',
+    hint: 'Aucune pause — exécution automatique lecture & écriture',
+  },
+  {
+    id: 'write',
+    label: 'Écritures',
+    hint: 'Approbation humaine avant chaque écriture ou déplacement',
+  },
+  {
+    id: 'all',
+    label: 'Chaque action',
+    hint: 'Approbation humaine à chaque lecture et écriture de fichier',
+  },
+];
 
 function summarizeArgs(args: Record<string, unknown>): string {
   const keys = Object.keys(args);
@@ -113,11 +155,11 @@ function statusLabel(status: string): { text: string; tone: string } {
     case 'waiting_approval':
       return { text: 'Validation HITL', tone: 'text-amber-700' };
     case 'running':
-      return { text: 'En cours', tone: 'text-neutral-700' };
+      return { text: 'En cours', tone: 'text-zinc-900' };
     case 'error':
       return { text: 'Erreur', tone: 'text-red-700' };
     default:
-      return { text: status, tone: 'text-neutral-500' };
+      return { text: status, tone: 'text-zinc-500' };
   }
 }
 
@@ -139,8 +181,8 @@ function TimelineStep({
   if (event.kind === 'user_prompt') {
     return (
       <div className="mb-4">
-        <div className="ml-6 bg-neutral-900 text-white rounded-2xl rounded-tr-sm px-4 py-3 text-[12.5px] leading-relaxed shadow-xs">
-          <div className="flex items-center justify-between text-[10.5px] text-neutral-400 mb-1">
+        <div className="ml-6 bg-zinc-950 text-white rounded-2xl rounded-tr-sm px-4 py-3 text-[12.5px] leading-relaxed shadow-[0_10px_28px_-12px_rgba(9,9,11,0.4)]">
+          <div className="flex items-center justify-between text-[10.5px] text-zinc-400 mb-1">
             <span>Votre demande</span>
             <span className="font-mono tabular-nums">{event.timestamp}</span>
           </div>
@@ -150,7 +192,6 @@ function TimelineStep({
     );
   }
 
-  // Illustrated vertical process timeline items
   if (event.kind === 'node_start') {
     const meta =
       event.node === 'modele'
@@ -158,26 +199,26 @@ function TimelineStep({
             title: 'Réflexion du modèle LLM',
             sub: 'noeud modele',
             icon: <Cpu className="w-3.5 h-3.5" />,
-            iconTone: 'bg-neutral-900 text-white',
+            iconTone: 'bg-zinc-950 text-white',
           }
         : event.node === 'validation'
           ? {
               title: 'Contrôle de sécurité HITL',
               sub: 'noeud validation',
               icon: <ShieldAlert className="w-3.5 h-3.5" />,
-              iconTone: 'bg-amber-100 text-amber-800',
+              iconTone: 'bg-amber-100 text-amber-800 border border-amber-200',
             }
           : {
               title: 'Exécution des outils',
               sub: 'noeud outils',
               icon: <Wrench className="w-3.5 h-3.5" />,
-              iconTone: 'bg-emerald-100 text-emerald-800',
+              iconTone: 'bg-emerald-50 text-emerald-700 border border-emerald-200',
             };
 
     return (
       <div className="relative flex gap-3 pb-3">
         {!isLast && (
-          <div className="absolute left-[13px] top-7 bottom-0 w-px bg-neutral-200" />
+          <div className="absolute left-[13px] top-7 bottom-0 w-px bg-zinc-200" />
         )}
         <div
           className={`relative z-10 w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${meta.iconTone}`}
@@ -186,14 +227,14 @@ function TimelineStep({
         </div>
         <div className="flex-1 min-w-0 pt-1 flex items-center justify-between gap-2">
           <div className="min-w-0">
-            <span className="font-display text-[12px] font-semibold text-neutral-800">
+            <span className="text-[12px] font-semibold text-zinc-900">
               {meta.title}
             </span>
-            <span className="ml-2 font-mono text-[10.5px] text-neutral-400">
+            <span className="ml-2 font-mono text-[10.5px] text-zinc-500">
               {meta.sub}
             </span>
           </div>
-          <span className="font-mono text-[10.5px] text-neutral-400 tabular-nums shrink-0">
+          <span className="font-mono text-[10.5px] text-zinc-400 tabular-nums shrink-0">
             {event.timestamp}
           </span>
         </div>
@@ -211,15 +252,15 @@ function TimelineStep({
     return (
       <div className="relative flex gap-3 pb-3">
         {!isLast && (
-          <div className="absolute left-[13px] top-7 bottom-0 w-px bg-neutral-200" />
+          <div className="absolute left-[13px] top-7 bottom-0 w-px bg-zinc-200" />
         )}
         <div
           className={`relative z-10 w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
             isExcel
-              ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/80'
+              ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
               : isFs
-                ? 'bg-amber-50 text-amber-700 border border-amber-200/80'
-                : 'bg-neutral-100 text-neutral-700'
+                ? 'bg-amber-50 text-amber-800 border border-amber-200'
+                : 'bg-zinc-100 text-zinc-700 border border-zinc-200'
           }`}
         >
           {isExcel ? (
@@ -231,35 +272,35 @@ function TimelineStep({
           )}
         </div>
 
-        <div className="flex-1 min-w-0 bg-white border border-neutral-200/90 rounded-xl overflow-hidden shadow-[0_1px_3px_rgba(17,24,39,0.03)]">
+        <div className="flex-1 min-w-0 bg-white border border-zinc-200/90 rounded-2xl overflow-hidden shadow-[0_6px_18px_-12px_rgba(0,0,0,0.08)]">
           <button
             type="button"
             onClick={() => setExpanded((v) => !v)}
-            className="w-full px-3 py-2.5 text-left hover:bg-neutral-50/80 transition-colors"
+            className="w-full px-3 py-2.5 text-left hover:bg-zinc-50 transition-colors"
           >
             <div className="flex items-center justify-between gap-2">
-              <span className="font-display text-[12px] font-semibold text-neutral-900 truncate">
+              <span className="text-[12px] font-semibold text-zinc-950 truncate">
                 {humanTitle}
               </span>
               {expanded ? (
-                <ChevronDown className="w-3.5 h-3.5 text-neutral-400 shrink-0" />
+                <ChevronDown className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
               ) : (
-                <ChevronRight className="w-3.5 h-3.5 text-neutral-400 shrink-0" />
+                <ChevronRight className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
               )}
             </div>
-            <div className="flex items-center gap-1.5 mt-0.5 text-[11px] text-neutral-500 font-mono truncate">
-              <span>{event.toolCall.name}</span>
+            <div className="flex items-center gap-1.5 mt-0.5 text-[11px] text-zinc-500 font-mono truncate">
+              <span className="text-zinc-700">{event.toolCall.name}</span>
               {summary && (
                 <>
                   <span aria-hidden="true">·</span>
-                  <span className="truncate text-neutral-400">{summary}</span>
+                  <span className="truncate">{summary}</span>
                 </>
               )}
             </div>
           </button>
 
           {expanded && (
-            <pre className="px-3 py-2.5 bg-neutral-50 border-t border-neutral-100 font-mono text-[10.5px] text-neutral-700 overflow-x-auto leading-relaxed">
+            <pre className="px-3 py-2.5 bg-zinc-50 border-t border-zinc-100 font-mono text-[10.5px] text-zinc-700 overflow-x-auto leading-relaxed">
               {formatJson(event.toolCall.args)}
             </pre>
           )}
@@ -278,13 +319,13 @@ function TimelineStep({
     return (
       <div className="relative flex gap-3 pb-3">
         {!isLast && (
-          <div className="absolute left-[13px] top-7 bottom-0 w-px bg-neutral-200" />
+          <div className="absolute left-[13px] top-7 bottom-0 w-px bg-zinc-200" />
         )}
         <div
           className={`relative z-10 w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
             isErr
               ? 'bg-red-50 text-red-600 border border-red-200'
-              : 'bg-emerald-50 text-emerald-700 border border-emerald-200/80'
+              : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
           }`}
         >
           {isErr ? (
@@ -294,31 +335,31 @@ function TimelineStep({
           )}
         </div>
 
-        <div className="flex-1 min-w-0 bg-neutral-50/80 border border-neutral-200/70 rounded-xl overflow-hidden">
+        <div className="flex-1 min-w-0 bg-zinc-50/80 border border-zinc-200/80 rounded-2xl overflow-hidden">
           <button
             type="button"
             onClick={() => setExpanded((v) => !v)}
-            className="w-full px-3 py-2 text-left hover:bg-neutral-100/60 transition-colors"
+            className="w-full px-3 py-2 text-left hover:bg-zinc-100/70 transition-colors"
           >
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[11.5px] font-medium text-neutral-700 truncate">
-                Retour · <span className="font-mono">{event.toolResult.name}</span>
+              <span className="text-[11.5px] font-medium text-zinc-800 truncate">
+                Retour · <span className="font-mono text-zinc-600">{event.toolResult.name}</span>
               </span>
               {expanded ? (
-                <ChevronDown className="w-3.5 h-3.5 text-neutral-400 shrink-0" />
+                <ChevronDown className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
               ) : (
-                <ChevronRight className="w-3.5 h-3.5 text-neutral-400 shrink-0" />
+                <ChevronRight className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
               )}
             </div>
             {!expanded && (
-              <p className="font-mono text-[10.5px] text-neutral-500 truncate mt-0.5">
+              <p className="font-mono text-[10.5px] text-zinc-500 truncate mt-0.5">
                 {preview}
               </p>
             )}
           </button>
 
           {expanded && (
-            <pre className="px-3 py-2.5 bg-white border-t border-neutral-100 font-mono text-[10.5px] text-neutral-700 overflow-x-auto whitespace-pre-wrap break-words leading-relaxed">
+            <pre className="px-3 py-2.5 bg-white border-t border-zinc-100 font-mono text-[10.5px] text-zinc-700 overflow-x-auto whitespace-pre-wrap break-words leading-relaxed">
               {formatJson(event.toolResult.content)}
             </pre>
           )}
@@ -336,14 +377,19 @@ function TimelineStep({
         <div className="relative z-10 w-7 h-7 rounded-lg bg-amber-100 text-amber-800 border border-amber-300 flex items-center justify-center shrink-0">
           <ShieldAlert className="w-3.5 h-3.5" />
         </div>
-        <div className="flex-1 min-w-0 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2.5 text-xs text-amber-950">
-          <div className="font-display font-semibold text-[12px]">
+        <div className="flex-1 min-w-0 bg-amber-50 border border-amber-200 rounded-2xl px-3 py-2.5 text-xs text-amber-950">
+          <div className="font-semibold text-[12px]">
             Pause validation humaine
           </div>
           <p className="text-[11.5px] text-amber-800 mt-0.5">
-            {event.interrupt.tool_calls.length} opération
-            {event.interrupt.tool_calls.length > 1 ? 's' : ''} d’écriture en
-            attente de confirmation.
+            {event.interrupt.tool_calls.length} action
+            {event.interrupt.tool_calls.length > 1 ? 's' : ''} (
+            {event.interrupt.tool_calls.some(isWriteCall)
+              ? event.interrupt.tool_calls.every(isWriteCall)
+                ? 'écriture'
+                : 'lecture + écriture'
+              : 'lecture'}
+            ) en attente de confirmation.
           </p>
         </div>
       </div>
@@ -354,7 +400,7 @@ function TimelineStep({
     return (
       <div className="relative flex gap-3 pb-3">
         {!isLast && (
-          <div className="absolute left-[13px] top-7 bottom-0 w-px bg-neutral-200" />
+          <div className="absolute left-[13px] top-7 bottom-0 w-px bg-zinc-200" />
         )}
         <div
           className={`relative z-10 w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
@@ -369,13 +415,13 @@ function TimelineStep({
             <X className="w-3.5 h-3.5" />
           )}
         </div>
-        <div className="flex-1 pt-1.5 text-xs font-medium text-neutral-800 flex items-center justify-between">
+        <div className="flex-1 pt-1.5 text-xs font-medium text-zinc-900 flex items-center justify-between">
           <span>
             {event.approved
               ? 'Validation accordée — reprise des outils'
               : 'Action refusée — retour au modèle'}
           </span>
-          <span className="font-mono text-[10.5px] text-neutral-400 tabular-nums">
+          <span className="font-mono text-[10.5px] text-zinc-400 tabular-nums">
             {event.timestamp}
           </span>
         </div>
@@ -394,7 +440,7 @@ function TimelineStep({
       return (
         <div className="mt-2 mb-3 bg-amber-50/90 border border-amber-200 rounded-2xl px-4 py-3.5 space-y-2.5">
           <div className="flex items-center justify-between text-[11px] text-amber-800 pb-2 border-b border-amber-200/70">
-            <span className="inline-flex items-center gap-1.5 font-display font-semibold text-amber-950">
+            <span className="inline-flex items-center gap-1.5 font-semibold text-amber-950">
               <ShieldAlert className="w-3.5 h-3.5 text-amber-700" />
               Hors contexte du workflow
             </span>
@@ -409,7 +455,7 @@ function TimelineStep({
             <button
               type="button"
               onClick={onAllowOffTopicAndRetry}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[11.5px] font-medium text-amber-950 bg-white border border-amber-300 hover:bg-amber-100/70 rounded-lg transition-colors"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[11.5px] font-medium text-amber-950 bg-white border border-amber-300 hover:bg-amber-100/70 rounded-xl transition-colors"
             >
               <ShieldOff className="w-3.5 h-3.5 text-amber-700" />
               Autoriser hors contexte et relancer
@@ -420,19 +466,17 @@ function TimelineStep({
     }
 
     return (
-      <div className="mt-2 mb-3 bg-white border border-neutral-200 rounded-2xl px-4 py-3.5 shadow-[0_2px_10px_rgba(17,24,39,0.04)]">
-        <div className="flex items-center justify-between text-[11px] text-neutral-400 mb-2 pb-2 border-b border-neutral-100">
-          <span className="font-display font-semibold text-neutral-800">
-            Réponse finale
-          </span>
+      <div className="mt-2 mb-3 bg-white border border-zinc-200 rounded-2xl px-4 py-3.5 shadow-[0_12px_30px_-16px_rgba(0,0,0,0.08)]">
+        <div className="flex items-center justify-between text-[11px] text-zinc-400 mb-2 pb-2 border-b border-zinc-100">
+          <span className="font-semibold text-zinc-900">Réponse finale</span>
           <span className="font-mono tabular-nums">{event.timestamp}</span>
         </div>
         {outputFormat === 'text' ? (
-          <pre className="text-[12.5px] text-neutral-800 whitespace-pre-wrap font-sans leading-relaxed">
+          <pre className="text-[12.5px] text-zinc-800 whitespace-pre-wrap font-sans leading-relaxed">
             {displayContent}
           </pre>
         ) : (
-          <div className="af-markdown text-[12.5px] text-neutral-800">
+          <div className="af-markdown text-[12.5px] text-zinc-800">
             <ReactMarkdown remarkPlugins={[remarkGfm]}>
               {displayContent}
             </ReactMarkdown>
@@ -449,7 +493,7 @@ function TimelineStep({
         className={`flex items-center justify-between text-[11.5px] px-3 py-2 rounded-xl border ${
           isErr
             ? 'bg-red-50 border-red-200 text-red-800'
-            : 'bg-emerald-50/70 border-emerald-200/80 text-emerald-900'
+            : 'bg-emerald-50/80 border-emerald-200 text-emerald-900'
         }`}
       >
         <div className="flex items-center gap-1.5 font-medium">
@@ -481,39 +525,39 @@ function HistoryRow({
   const st = statusLabel(item.status);
 
   return (
-    <div className="border border-neutral-200/80 rounded-xl bg-white overflow-hidden">
+    <div className="border border-zinc-200/80 rounded-2xl bg-white overflow-hidden">
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        className="w-full px-3.5 py-3 text-left hover:bg-neutral-50 transition-colors space-y-1"
+        className="w-full px-3.5 py-3 text-left hover:bg-zinc-50 transition-colors space-y-1"
       >
         <div className="flex items-center justify-between gap-2 text-[11px]">
           <span className={`font-medium ${st.tone}`}>{st.text}</span>
-          <span className="font-mono text-neutral-400 tabular-nums">
+          <span className="font-mono text-zinc-400 tabular-nums">
             {formatRunDate(item.created_at)}
           </span>
         </div>
-        <p className="text-xs text-neutral-800 line-clamp-2 leading-snug">
+        <p className="text-xs text-zinc-800 line-clamp-2 leading-snug">
           {item.message}
         </p>
       </button>
 
       {open && (
-        <div className="px-3.5 py-3 border-t border-neutral-100 bg-neutral-50/60">
+        <div className="px-3.5 py-3 border-t border-zinc-100 bg-zinc-50/70">
           {item.output ? (
             outputFormat === 'text' ? (
-              <pre className="text-xs text-neutral-700 whitespace-pre-wrap font-sans leading-relaxed">
+              <pre className="text-xs text-zinc-700 whitespace-pre-wrap font-sans leading-relaxed">
                 {item.output}
               </pre>
             ) : (
-              <div className="af-markdown text-xs text-neutral-700">
+              <div className="af-markdown text-xs text-zinc-700">
                 <ReactMarkdown remarkPlugins={[remarkGfm]}>
                   {item.output}
                 </ReactMarkdown>
               </div>
             )
           ) : (
-            <p className="text-xs text-neutral-400">Aucune sortie enregistrée.</p>
+            <p className="text-xs text-zinc-400">Aucune sortie enregistrée.</p>
           )}
         </div>
       )}
@@ -535,10 +579,12 @@ export function ChatRunPanel({ onOpenApiSettings }: ChatRunPanelProps) {
   const workspaceFiles = useWorkflowStore((s) => s.workspaceFiles);
   const conversationHistory = useWorkflowStore((s) => s.conversationHistory);
   const allowOffTopic = useWorkflowStore((s) => s.allowOffTopic);
+  const approvalMode = useWorkflowStore((s) => s.approvalMode);
 
   const setChatTab = useWorkflowStore((s) => s.setChatTab);
   const runWorkflow = useWorkflowStore((s) => s.runWorkflow);
   const toggleAllowOffTopic = useWorkflowStore((s) => s.toggleAllowOffTopic);
+  const setApprovalMode = useWorkflowStore((s) => s.setApprovalMode);
   const allowOffTopicAndRetry = useWorkflowStore((s) => s.allowOffTopicAndRetry);
   const submitDecision = useWorkflowStore((s) => s.submitDecision);
   const stopActiveRun = useWorkflowStore((s) => s.stopActiveRun);
@@ -549,7 +595,43 @@ export function ChatRunPanel({ onOpenApiSettings }: ChatRunPanelProps) {
 
   const [prompt, setPrompt] = useState(DEMO_PROMPT);
   const [showFilesTab, setShowFilesTab] = useState(false);
+  const [isUploadingFile, setIsUploadingFile] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [attachedFileName, setAttachedFileName] = useState<string | null>(null);
   const scrollEndRef = useRef<HTMLDivElement>(null);
+  const workspaceFileInputRef = useRef<HTMLInputElement>(null);
+  const chatAttachInputRef = useRef<HTMLInputElement>(null);
+
+  const handleUploadWorkspaceFile = async (
+    e: ChangeEvent<HTMLInputElement>,
+    attachToPrompt = false
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setIsUploadingFile(true);
+    setUploadError(null);
+    try {
+      await uploadWorkspaceFile(apiBaseUrl, file);
+      await refreshWorkspaceFiles();
+      if (attachToPrompt) {
+        setAttachedFileName(file.name);
+        setPrompt((prev) =>
+          prev.includes(file.name)
+            ? prev
+            : prev.trim()
+              ? `${prev.trim()} (fichier : ${file.name})`
+              : `Analyse le fichier ${file.name} dans workspace/.`
+        );
+      }
+    } catch (err) {
+      setUploadError(
+        err instanceof Error ? err.message : "Échec de l'import du fichier."
+      );
+    } finally {
+      setIsUploadingFile(false);
+    }
+  };
 
   const inputWelcome = useMemo(() => {
     const inputNode = nodes.find((n) => n.type === 'input');
@@ -568,6 +650,23 @@ export function ChatRunPanel({ onOpenApiSettings }: ChatRunPanelProps) {
       : 'markdown';
   }, [nodes]);
 
+  const workflowSummary = useMemo(() => {
+    const agentNode = nodes.find((n) => n.type === 'agent');
+    const excelNode = nodes.find((n) => n.type === 'excel_tool');
+    const fsNode = nodes.find((n) => n.type === 'fs_tool');
+    const agentData = agentNode?.data as AgentNodeData | undefined;
+    const hitlActive = Boolean(
+      (excelNode?.data as { human_review?: boolean } | undefined)?.human_review ||
+        (fsNode?.data as { human_review?: boolean } | undefined)?.human_review
+    );
+    return {
+      model: agentData?.model || 'Non configuré',
+      hasExcel: Boolean(excelNode),
+      hasFs: Boolean(fsNode),
+      hitlActive,
+    };
+  }, [nodes]);
+
   useEffect(() => {
     scrollEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [traceEvents.length, pendingInterrupt]);
@@ -580,6 +679,7 @@ export function ChatRunPanel({ onOpenApiSettings }: ChatRunPanelProps) {
     if (!prompt.trim() || isRunning) return;
     const textToSend = prompt;
     setPrompt('');
+    setAttachedFileName(null);
     setShowFilesTab(false);
     void runWorkflow(textToSend);
   };
@@ -598,62 +698,66 @@ export function ChatRunPanel({ onOpenApiSettings }: ChatRunPanelProps) {
       : 'live';
 
   return (
-    <div className="flex-1 flex flex-col min-h-0">
-      {/* Clean 3-tab selector */}
-      <div className="px-4 py-2.5 border-b border-neutral-100 flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1 p-0.5 bg-neutral-100 rounded-lg">
+    <div className="flex-1 flex flex-col min-h-0 bg-white">
+      {/* Gallery underline tabs */}
+      <div className="px-4 border-b border-zinc-200/80 bg-white flex items-center justify-between gap-2">
+        <div role="tablist" className="flex items-center gap-5">
           <button
             type="button"
+            role="tab"
+            aria-selected={activeSubView === 'live'}
             onClick={() => {
               setShowFilesTab(false);
               setChatTab('live');
             }}
-            className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+            className={`py-2.5 text-[12.5px] font-medium border-b-2 transition-colors whitespace-nowrap -mb-px ${
               activeSubView === 'live'
-                ? 'bg-white text-neutral-900 shadow-xs'
-                : 'text-neutral-500 hover:text-neutral-900'
+                ? 'border-zinc-950 text-zinc-950'
+                : 'border-transparent text-zinc-500 hover:text-zinc-950'
             }`}
           >
             Processus
           </button>
 
-          {isBuiltinEngine && (
-            <button
-              type="button"
-              onClick={() => {
-                setShowFilesTab(true);
-                void refreshWorkspaceFiles();
-              }}
-              className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
-                activeSubView === 'files'
-                  ? 'bg-white text-neutral-900 shadow-xs'
-                  : 'text-neutral-500 hover:text-neutral-900'
-              }`}
-            >
-              Fichiers
-              {workspaceFiles.length > 0 && (
-                <span className="ml-1 font-mono text-[10.5px] text-neutral-400 tabular-nums">
-                  {workspaceFiles.length}
-                </span>
-              )}
-            </button>
-          )}
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeSubView === 'files'}
+            onClick={() => {
+              setShowFilesTab(true);
+              void refreshWorkspaceFiles();
+            }}
+            className={`py-2.5 text-[12.5px] font-medium border-b-2 transition-colors whitespace-nowrap -mb-px ${
+              activeSubView === 'files'
+                ? 'border-zinc-950 text-zinc-950'
+                : 'border-transparent text-zinc-500 hover:text-zinc-950'
+            }`}
+          >
+            Fichiers
+            {workspaceFiles.length > 0 && (
+              <span className="ml-1.5 font-mono text-[10.5px] text-zinc-500 tabular-nums">
+                {workspaceFiles.length}
+              </span>
+            )}
+          </button>
 
           <button
             type="button"
+            role="tab"
+            aria-selected={activeSubView === 'history'}
             onClick={() => {
               setShowFilesTab(false);
               setChatTab('history');
             }}
-            className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+            className={`py-2.5 text-[12.5px] font-medium border-b-2 transition-colors whitespace-nowrap -mb-px ${
               activeSubView === 'history'
-                ? 'bg-white text-neutral-900 shadow-xs'
-                : 'text-neutral-500 hover:text-neutral-900'
+                ? 'border-zinc-950 text-zinc-950'
+                : 'border-transparent text-zinc-500 hover:text-zinc-950'
             }`}
           >
             Historique
             {runHistory.length > 0 && (
-              <span className="ml-1 font-mono text-[10.5px] text-neutral-400 tabular-nums">
+              <span className="ml-1.5 font-mono text-[10.5px] text-zinc-500 tabular-nums">
                 {runHistory.length}
               </span>
             )}
@@ -665,22 +769,45 @@ export function ChatRunPanel({ onOpenApiSettings }: ChatRunPanelProps) {
             type="button"
             onClick={clearTrace}
             title="Effacer la trace"
-            className="p-1.5 text-neutral-400 hover:text-neutral-800 hover:bg-neutral-100 rounded-lg transition-colors"
+            className="p-1.5 text-zinc-400 hover:text-zinc-900 hover:bg-zinc-100 rounded-lg transition-colors"
           >
             <Trash2 className="w-3.5 h-3.5" />
           </button>
         )}
 
         {activeSubView === 'files' && (
-          <button
-            type="button"
-            onClick={() => void resetWorkspace()}
-            title="Réinitialiser workspace avec notes_M2GL.xlsx"
-            className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-neutral-500 hover:text-neutral-900 hover:bg-neutral-100 rounded-lg transition-colors"
-          >
-            <RotateCcw className="w-3 h-3" />
-            Réinit.
-          </button>
+          <div className="flex items-center gap-1">
+            <input
+              ref={workspaceFileInputRef}
+              type="file"
+              accept=".xlsx,.csv,.txt"
+              onChange={(e) => void handleUploadWorkspaceFile(e)}
+              className="hidden"
+            />
+            <button
+              type="button"
+              disabled={isUploadingFile}
+              onClick={() => workspaceFileInputRef.current?.click()}
+              title="Importer un fichier (.xlsx, .csv, .txt) dans workspace/"
+              className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium text-emerald-800 bg-emerald-50 border border-emerald-200 hover:bg-emerald-100/70 rounded-lg transition-colors disabled:opacity-50"
+            >
+              {isUploadingFile ? (
+                <Loader2 className="w-3 h-3 animate-spin" />
+              ) : (
+                <Upload className="w-3 h-3" />
+              )}
+              Importer
+            </button>
+            <button
+              type="button"
+              onClick={() => void resetWorkspace()}
+              title="Réinitialiser workspace avec notes_M2GL.xlsx"
+              className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-zinc-500 hover:text-zinc-950 hover:bg-zinc-100 rounded-lg transition-colors"
+            >
+              <RotateCcw className="w-3 h-3" />
+              Réinit.
+            </button>
+          </div>
         )}
 
         {activeSubView === 'history' && (
@@ -689,7 +816,7 @@ export function ChatRunPanel({ onOpenApiSettings }: ChatRunPanelProps) {
             onClick={() => void fetchHistory()}
             disabled={isLoadingHistory}
             title="Rafraîchir"
-            className="p-1.5 text-neutral-400 hover:text-neutral-800 hover:bg-neutral-100 rounded-lg transition-colors"
+            className="p-1.5 text-zinc-400 hover:text-zinc-900 hover:bg-zinc-100 rounded-lg transition-colors"
           >
             <RefreshCw
               className={`w-3.5 h-3.5 ${isLoadingHistory ? 'animate-spin' : ''}`}
@@ -698,19 +825,63 @@ export function ChatRunPanel({ onOpenApiSettings }: ChatRunPanelProps) {
         )}
       </div>
 
-      {/* LIVE ILLUSTRATED PROCESS TIMELINE */}
+      {/* LIVE PROCESS TIMELINE */}
       {activeSubView === 'live' && (
         <>
           <div className="flex-1 overflow-y-auto px-4 py-4">
             {traceEvents.length === 0 && (
-              <div className="py-10 px-4 text-center space-y-2.5">
-                <p className="font-display text-sm font-semibold text-neutral-900">
-                  Exécution en direct
-                </p>
-                <p className="text-xs text-neutral-500 leading-relaxed max-w-[270px] mx-auto">
-                  {inputWelcome ||
-                    'Envoyez une demande pour suivre en temps réel la réflexion du LLM, les appels Excel/Fichiers et la validation humaine.'}
-                </p>
+              <div className="bg-zinc-50/75 border border-zinc-200/80 rounded-2xl p-4 space-y-3 shadow-[0_12px_30px_-18px_rgba(0,0,0,0.06)]">
+                <div>
+                  <p className="text-[13.5px] font-semibold tracking-tight text-zinc-950">
+                    Prêt pour l’exécution
+                  </p>
+                  <p className="text-[12px] text-zinc-600 leading-relaxed mt-0.5">
+                    {inputWelcome ||
+                      'Lancez une instruction pour observer les appels d’outils et la validation humaine en direct.'}
+                  </p>
+                </div>
+
+                <div className="pt-2.5 border-t border-zinc-200/70 space-y-2 text-[11.5px]">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-zinc-500">Modèle actif</span>
+                    <span className="font-mono text-[11px] text-zinc-900 truncate max-w-[215px]">
+                      {workflowSummary.model}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-zinc-500">Outils branchés</span>
+                    <span className="font-mono text-[11px] text-emerald-700 font-medium">
+                      {[
+                        workflowSummary.hasExcel ? 'Excel' : null,
+                        workflowSummary.hasFs ? 'Fichiers' : null,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ') || 'Aucun'}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-zinc-500">Mode d’approbation</span>
+                    <span
+                      className={`font-mono text-[11px] font-medium ${
+                        approvalMode === 'turbo'
+                          ? 'text-emerald-700'
+                          : approvalMode === 'all'
+                            ? 'text-amber-700'
+                            : workflowSummary.hitlActive
+                              ? 'text-amber-700'
+                              : 'text-zinc-500'
+                      }`}
+                    >
+                      {approvalMode === 'turbo'
+                        ? 'Turbo (auto)'
+                        : approvalMode === 'all'
+                          ? 'Chaque action (L+É)'
+                          : workflowSummary.hitlActive
+                            ? 'Écritures uniquement'
+                            : 'Désactivée'}
+                    </span>
+                  </div>
+                </div>
               </div>
             )}
 
@@ -721,22 +892,24 @@ export function ChatRunPanel({ onOpenApiSettings }: ChatRunPanelProps) {
                   event={ev}
                   isLast={index === traceEvents.length - 1}
                   outputFormat={outputFormat}
-                  canRetryOffTopic={!isRunning && !allowOffTopic && index >= traceEvents.length - 2}
+                  canRetryOffTopic={
+                    !isRunning && !allowOffTopic && index >= traceEvents.length - 2
+                  }
                   onAllowOffTopicAndRetry={() => void allowOffTopicAndRetry()}
                 />
               ))}
             </div>
 
             {runStatus === 'running' && (
-              <div className="flex items-center gap-2 text-xs text-neutral-500 pl-1 pt-1">
-                <Loader2 className="w-3.5 h-3.5 animate-spin text-neutral-800" />
+              <div className="flex items-center gap-2 text-xs text-zinc-500 pl-1 pt-1">
+                <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-600" />
                 <span>Le modèle LLM traite l’étape en cours…</span>
               </div>
             )}
 
             {runError && (
               <div className="mt-2 border border-red-200 bg-red-50 rounded-xl p-3 flex items-start gap-2 text-xs text-red-700 leading-relaxed">
-                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-red-600" />
                 <span>{runError}</span>
               </div>
             )}
@@ -746,58 +919,79 @@ export function ChatRunPanel({ onOpenApiSettings }: ChatRunPanelProps) {
 
           {/* HUMAN-IN-THE-LOOP APPROVAL CARD */}
           {pendingInterrupt && (
-            <div className="mx-4 mb-3 border border-amber-300 bg-amber-50/95 rounded-2xl p-4 space-y-3 shadow-xs">
+            <div className="mx-4 mb-3 border border-amber-300 bg-amber-50/90 rounded-2xl p-3.5 space-y-3 shadow-[0_14px_30px_-14px_rgba(180,83,9,0.2)]">
               <div className="flex items-start gap-2.5">
                 <ShieldAlert className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
                 <div>
-                  <div className="font-display text-xs font-semibold text-amber-950">
-                    Confirmer les modifications ?
+                  <div className="text-xs font-semibold text-amber-950">
+                    {pendingInterrupt.tool_calls.some(isWriteCall)
+                      ? 'Approbation requise avant écriture'
+                      : 'Approbation requise avant lecture'}
                   </div>
                   <p className="text-[11.5px] text-amber-800 mt-0.5">
-                    L’agent demande votre autorisation avant d’écrire dans{' '}
-                    <span className="font-mono">workspace/</span>.
+                    Confirmez cette action sur{' '}
+                    <span className="font-mono font-medium">workspace/</span>.
                   </p>
                 </div>
               </div>
 
               <div className="max-h-36 overflow-y-auto space-y-1.5">
-                {pendingInterrupt.tool_calls.map((tc) => (
-                  <div
-                    key={tc.id}
-                    className="bg-white border border-amber-200/90 rounded-xl p-2.5"
-                  >
-                    <div className="font-display text-[11.5px] font-semibold text-neutral-900">
-                      {TOOL_HUMAN_LABELS[tc.name] ?? tc.name}
+                {pendingInterrupt.tool_calls.map((tc) => {
+                  const writeOp = isWriteCall(tc);
+                  return (
+                    <div
+                      key={tc.id}
+                      className="bg-white border border-amber-200 rounded-xl p-2.5"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="text-[11.5px] font-semibold text-zinc-950 truncate">
+                          {TOOL_HUMAN_LABELS[tc.name] ?? tc.name}
+                        </div>
+                        <span
+                          className={`font-mono text-[10px] px-1.5 py-0.5 rounded-md shrink-0 ${
+                            writeOp
+                              ? 'bg-amber-100 text-amber-900'
+                              : 'bg-zinc-100 text-zinc-700'
+                          }`}
+                        >
+                          {writeOp ? 'Écriture' : 'Lecture'}
+                        </span>
+                      </div>
+                      <div className="font-mono text-[10.5px] text-zinc-500">
+                        {tc.name}
+                      </div>
+                      <pre className="mt-1.5 font-mono text-[10.5px] text-zinc-700 overflow-x-auto leading-relaxed">
+                        {formatJson(tc.args)}
+                      </pre>
                     </div>
-                    <div className="font-mono text-[10.5px] text-neutral-400">
-                      {tc.name}
-                    </div>
-                    <pre className="mt-1.5 font-mono text-[10.5px] text-neutral-600 overflow-x-auto leading-relaxed">
-                      {formatJson(tc.args)}
-                    </pre>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
 
               <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
+                <GlassButton
+                  material="tinted"
+                  size="sm"
+                  tempo="quick"
                   disabled={isSubmittingDecision}
                   onClick={() => void submitDecision(true)}
-                  className="inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium text-white bg-emerald-700 hover:bg-emerald-800 rounded-xl transition-colors disabled:opacity-60"
+                  icon={
+                    isSubmittingDecision ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Check className="w-3.5 h-3.5" />
+                    )
+                  }
+                  iconPosition="start"
+                  className="w-full bg-emerald-600 text-white"
                 >
-                  {isSubmittingDecision ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  ) : (
-                    <Check className="w-3.5 h-3.5" />
-                  )}
                   Approuver
-                </button>
+                </GlassButton>
                 <button
                   type="button"
                   disabled={isSubmittingDecision}
                   onClick={() => void submitDecision(false)}
-                  className="inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium text-neutral-700 bg-white border border-neutral-200 hover:bg-neutral-50 rounded-xl transition-colors disabled:opacity-60"
+                  className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-red-700 bg-white border border-red-200 hover:bg-red-50 rounded-full transition-colors disabled:opacity-60"
                 >
                   <X className="w-3.5 h-3.5" />
                   Refuser
@@ -807,12 +1001,54 @@ export function ChatRunPanel({ onOpenApiSettings }: ChatRunPanelProps) {
           )}
 
           {/* Prompt Composer */}
-          <div className="p-4 border-t border-neutral-100 bg-white space-y-2">
-            <div className="flex items-center justify-between text-[11px] text-neutral-400 px-0.5">
-              <span className="truncate">
-                {isBuiltinEngine ? 'Serveur intégré · LLM réel' : apiBaseUrl}
+          <div className="p-4 border-t border-zinc-100 bg-white space-y-2.5">
+            {/* 3-way Execution & HITL Approval Mode selector */}
+            <div className="flex items-center justify-between gap-2">
+              <div
+                role="radiogroup"
+                aria-label="Mode d'approbation humaine"
+                className="flex-1 grid grid-cols-3 gap-1 p-0.5 bg-zinc-100/90 border border-zinc-200/70 rounded-xl"
+              >
+                {APPROVAL_MODE_OPTIONS.map((opt) => {
+                  const active = approvalMode === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={active}
+                      disabled={isRunning}
+                      title={opt.hint}
+                      onClick={() => setApprovalMode(opt.id)}
+                      className={`inline-flex items-center justify-center gap-1 px-2 py-1 text-[11px] font-medium rounded-lg transition-all whitespace-nowrap disabled:opacity-50 ${
+                        active
+                          ? opt.id === 'turbo'
+                            ? 'bg-zinc-950 text-white shadow-xs'
+                            : opt.id === 'all'
+                              ? 'bg-amber-600 text-white shadow-xs'
+                              : 'bg-white text-zinc-950 shadow-xs'
+                          : 'text-zinc-600 hover:text-zinc-950'
+                      }`}
+                    >
+                      {opt.id === 'turbo' ? (
+                        <Zap className="w-3 h-3 shrink-0" />
+                      ) : opt.id === 'all' ? (
+                        <ShieldAlert className="w-3 h-3 shrink-0" />
+                      ) : (
+                        <ShieldCheck className="w-3 h-3 shrink-0" />
+                      )}
+                      <span>{opt.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between text-[11px] text-zinc-500 px-0.5">
+              <span className="font-mono text-[10.5px] truncate">
+                {isBuiltinEngine ? 'Serveur intégré' : apiBaseUrl}
                 {memoryEnabled && turnCount > 0
-                  ? ` · Mémoire (${turnCount} échange${turnCount > 1 ? 's' : ''})`
+                  ? ` · Mémoire (${turnCount})`
                   : memoryEnabled
                     ? ' · Mémoire active'
                     : ''}
@@ -820,13 +1056,32 @@ export function ChatRunPanel({ onOpenApiSettings }: ChatRunPanelProps) {
               <button
                 type="button"
                 onClick={onOpenApiSettings}
-                className="text-neutral-500 hover:text-neutral-900 transition-colors shrink-0 ml-2"
+                className="text-zinc-600 hover:text-zinc-950 transition-colors shrink-0 ml-2"
               >
                 Changer
               </button>
             </div>
 
-            <div className="bg-neutral-50 border border-neutral-200 rounded-2xl focus-within:bg-white focus-within:border-neutral-900 transition-colors p-2.5">
+            <div className="bg-zinc-50/70 border border-zinc-200 rounded-2xl focus-within:bg-white focus-within:border-zinc-950 transition-all p-2.5 shadow-[0_8px_24px_-16px_rgba(0,0,0,0.08)]">
+              {attachedFileName && (
+                <div className="mb-1.5 inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-[11px] text-emerald-900">
+                  <FileSpreadsheet className="w-3 h-3 shrink-0 text-emerald-600" />
+                  <span className="font-mono truncate max-w-[200px]">
+                    {attachedFileName}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setAttachedFileName(null)}
+                    className="text-emerald-600 hover:text-emerald-950"
+                    title="Retirer le badge"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </div>
+              )}
+              {uploadError && activeSubView === 'live' && (
+                <div className="mb-1.5 text-[11px] text-red-600">{uploadError}</div>
+              )}
               <textarea
                 rows={3}
                 value={prompt}
@@ -834,12 +1089,33 @@ export function ChatRunPanel({ onOpenApiSettings }: ChatRunPanelProps) {
                 onKeyDown={handleKeyDown}
                 disabled={isRunning}
                 aria-label="Votre instruction"
-                placeholder="Demandez n'importe quoi à l'agent sur workspace/…"
-                className="w-full text-xs text-neutral-900 bg-transparent focus:outline-none resize-none leading-relaxed disabled:opacity-60"
+                placeholder="Décrivez la tâche à exécuter sur workspace/…"
+                className="w-full text-[12.5px] text-zinc-950 placeholder:text-zinc-400 bg-transparent focus:outline-none resize-none leading-relaxed disabled:opacity-60"
               />
 
-              <div className="flex items-center justify-between gap-2 pt-1.5 mt-1 border-t border-neutral-100">
-                <div className="flex items-center gap-2 min-w-0">
+              <div className="flex items-center justify-between gap-2 pt-2 mt-1.5 border-t border-zinc-200/70">
+                <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
+                  <input
+                    ref={chatAttachInputRef}
+                    type="file"
+                    accept=".xlsx,.csv,.txt"
+                    onChange={(e) => void handleUploadWorkspaceFile(e, true)}
+                    className="hidden"
+                  />
+                  <button
+                    type="button"
+                    disabled={isRunning || isUploadingFile}
+                    onClick={() => chatAttachInputRef.current?.click()}
+                    title="Joindre un fichier source (.xlsx, .csv, .txt) dans workspace/"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium rounded-lg border border-zinc-200 bg-white text-zinc-700 hover:border-zinc-400 hover:text-zinc-950 transition-colors disabled:opacity-50 shrink-0"
+                  >
+                    {isUploadingFile ? (
+                      <Loader2 className="w-3 h-3 animate-spin" />
+                    ) : (
+                      <Paperclip className="w-3 h-3 text-zinc-500" />
+                    )}
+                    <span>Fichier</span>
+                  </button>
                   <button
                     type="button"
                     onClick={toggleAllowOffTopic}
@@ -849,10 +1125,10 @@ export function ChatRunPanel({ onOpenApiSettings }: ChatRunPanelProps) {
                         ? 'Hors contexte autorisé : le LLM peut répondre à des questions en dehors du workflow.'
                         : 'Mode strict : le LLM refuse toute question en dehors du workflow. Cliquez pour autoriser.'
                     }
-                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-medium rounded-lg border transition-colors whitespace-nowrap ${
+                    className={`inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium rounded-lg border transition-colors whitespace-nowrap ${
                       allowOffTopic
-                        ? 'bg-amber-50 border-amber-300 text-amber-900 hover:bg-amber-100/70'
-                        : 'bg-white border-neutral-200 text-neutral-600 hover:border-neutral-400 hover:text-neutral-900'
+                        ? 'bg-amber-50 border-amber-300 text-amber-900'
+                        : 'bg-white border-zinc-200 text-zinc-700 hover:border-zinc-400 hover:text-zinc-950'
                     }`}
                   >
                     {allowOffTopic ? (
@@ -868,7 +1144,7 @@ export function ChatRunPanel({ onOpenApiSettings }: ChatRunPanelProps) {
                   <button
                     type="button"
                     onClick={() => setPrompt(DEMO_PROMPT)}
-                    className="text-[11px] text-neutral-400 hover:text-neutral-800 transition-colors whitespace-nowrap"
+                    className="text-[11px] text-zinc-500 hover:text-zinc-950 transition-colors whitespace-nowrap px-1"
                   >
                     Exemple
                   </button>
@@ -878,21 +1154,24 @@ export function ChatRunPanel({ onOpenApiSettings }: ChatRunPanelProps) {
                   <button
                     type="button"
                     onClick={stopActiveRun}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-red-700 bg-red-50 hover:bg-red-100 rounded-lg transition-colors shrink-0"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-red-700 bg-red-50 border border-red-200 hover:bg-red-100 rounded-full transition-colors shrink-0"
                   >
                     <Square className="w-3 h-3 fill-current" />
                     Arrêter
                   </button>
                 ) : (
-                  <button
-                    type="button"
+                  <GlassButton
+                    material="tinted"
+                    size="sm"
+                    tempo="quick"
                     onClick={handleRun}
                     disabled={!prompt.trim()}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium text-white bg-neutral-900 hover:bg-neutral-800 rounded-lg transition-colors disabled:opacity-40 shrink-0"
+                    icon={<ArrowUp className="w-3.5 h-3.5" />}
+                    iconPosition="end"
+                    className="bg-zinc-950 text-white"
                   >
-                    <span>Exécuter</span>
-                    <ArrowUp className="w-3.5 h-3.5" />
-                  </button>
+                    Exécuter
+                  </GlassButton>
                 )}
               </div>
             </div>
@@ -903,22 +1182,31 @@ export function ChatRunPanel({ onOpenApiSettings }: ChatRunPanelProps) {
       {/* LIVE SANDBOX WORKSPACE FILES VIEW */}
       {activeSubView === 'files' && (
         <div className="flex-1 overflow-y-auto px-4 py-4 space-y-3">
-          <div className="text-[11.5px] text-neutral-500 leading-relaxed">
-            Fichiers réels du dossier <span className="font-mono text-neutral-800">workspace/</span> manipulés par les outils Excel et Fichiers.
+          <div className="text-[11.5px] text-zinc-600 leading-relaxed">
+            Fichiers réels du dossier{' '}
+            <span className="font-mono text-zinc-900">workspace/</span> manipulés
+            par les outils Excel et Fichiers. Cliquez sur{' '}
+            <span className="font-medium text-emerald-700">Importer</span> pour ajouter
+            votre propre document (.xlsx, .csv, .txt).
           </div>
+          {uploadError && (
+            <div className="border border-red-200 bg-red-50 rounded-xl p-2.5 text-xs text-red-700">
+              {uploadError}
+            </div>
+          )}
 
           {workspaceFiles.length === 0 ? (
-            <div className="py-10 text-center text-xs text-neutral-400">
+            <div className="py-10 text-center text-xs text-zinc-400">
               Dossier vide.
             </div>
           ) : (
-            <div className="divide-y divide-neutral-100 border border-neutral-200/80 rounded-xl bg-white overflow-hidden">
+            <div className="divide-y divide-zinc-100 border border-zinc-200/80 rounded-2xl bg-white overflow-hidden">
               {workspaceFiles.map((file) => {
                 const isXlsx = file.name.endsWith('.xlsx');
                 return (
                   <div
                     key={file.relativePath}
-                    className="px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs"
+                    className="px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs hover:bg-zinc-50 transition-colors"
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
                       {file.type === 'directory' ? (
@@ -926,14 +1214,14 @@ export function ChatRunPanel({ onOpenApiSettings }: ChatRunPanelProps) {
                       ) : isXlsx ? (
                         <FileSpreadsheet className="w-4 h-4 text-emerald-600 shrink-0" />
                       ) : (
-                        <FileText className="w-4 h-4 text-neutral-400 shrink-0" />
+                        <FileText className="w-4 h-4 text-zinc-400 shrink-0" />
                       )}
-                      <span className="font-mono text-[11.5px] text-neutral-800 truncate">
+                      <span className="font-mono text-[11.5px] text-zinc-900 truncate">
                         {file.relativePath}
                       </span>
                     </div>
                     {file.type === 'file' && (
-                      <span className="font-mono text-[10.5px] text-neutral-400 tabular-nums shrink-0">
+                      <span className="font-mono text-[10.5px] text-zinc-500 tabular-nums shrink-0">
                         {formatBytes(file.size)}
                       </span>
                     )}
@@ -953,17 +1241,17 @@ export function ChatRunPanel({ onOpenApiSettings }: ChatRunPanelProps) {
               {[0, 1, 2].map((i) => (
                 <div
                   key={i}
-                  className="h-16 rounded-xl border border-neutral-200 bg-neutral-100/70 animate-pulse"
+                  className="h-16 rounded-2xl border border-zinc-200 bg-zinc-100/70 animate-pulse"
                 />
               ))}
             </div>
           ) : runHistory.length === 0 ? (
             <div className="py-12 px-4 text-center space-y-2">
-              <Clock className="w-5 h-5 text-neutral-300 mx-auto" />
-              <div className="font-display text-xs font-semibold text-neutral-700">
+              <Clock className="w-5 h-5 text-zinc-300 mx-auto" />
+              <div className="text-xs font-semibold text-zinc-700">
                 Aucune exécution
               </div>
-              <p className="text-[11.5px] text-neutral-400">
+              <p className="text-[11.5px] text-zinc-400">
                 Vos lancements apparaîtront ici.
               </p>
             </div>

@@ -18,9 +18,9 @@ export default function App() {
 
   return (
     <ReactFlowProvider>
-      <div className="h-screen w-screen flex flex-col overflow-hidden bg-[#fafafa] text-neutral-900">
+      <div className="h-[100dvh] w-screen flex flex-col overflow-hidden bg-white text-[#09090B]">
         <TopToolbar onOpenApiSettings={() => setApiModalOpen(true)} />
-        <main className="flex-1 flex min-h-0 overflow-hidden">
+        <main className="flex-1 flex min-h-0 overflow-hidden bg-white">
           <LeftPalette onOpenApiSettings={() => setApiModalOpen(true)} />
           <WorkflowCanvas />
           <RightDrawer onOpenApiSettings={() => setApiModalOpen(true)} />
