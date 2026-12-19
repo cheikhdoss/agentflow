@@ -71,14 +71,65 @@ def valider_workflow(wf: Workflow) -> list[dict[str, str]]:
                     }
                 )
 
-    entrees_reliees = {e.source for e in wf.edges if e.target == agent.id}
-    for n in wf.nodes:
-        if n.type == "input" and n.id not in entrees_reliees:
+    entrees = [n for n in wf.nodes if n.type == "input"]
+    if len(entrees) > 1:
+        for e_node in entrees[1:]:
+            erreurs.append({"node_id": e_node.id, "message": "Un seul bloc Entree est autorise."})
+
+    sorties = [n for n in wf.nodes if n.type == "output"]
+    if len(sorties) > 1:
+        for s_node in sorties[1:]:
+            erreurs.append({"node_id": s_node.id, "message": "Un seul bloc Sortie est autorise."})
+
+    noeuds_par_id = {n.id: n for n in wf.nodes}
+    for edge in wf.edges:
+        src = noeuds_par_id.get(edge.source)
+        tgt = noeuds_par_id.get(edge.target)
+        if not src or not tgt:
+            erreurs.append({"node_id": "global", "message": f"Lien invalide : {edge.source} -> {edge.target}."})
+            continue
+        if edge.source == edge.target:
+            erreurs.append({"node_id": src.id, "message": "Un bloc ne peut pas etre relie a lui-meme."})
+            continue
+        if src.type == "input" and (tgt.type != "agent" or edge.targetHandle == "tools"):
+            erreurs.append(
+                {
+                    "node_id": src.id,
+                    "message": "Un bloc Entree ne peut etre relie qu'a l'entree principale de l'Agent (pas a la Sortie ni a un outil).",
+                }
+            )
+        elif src.type == "agent" and tgt.type != "output":
+            erreurs.append(
+                {
+                    "node_id": src.id,
+                    "message": "La sortie de l'Agent ne peut etre reliee qu'a un bloc Sortie.",
+                }
+            )
+        elif src.type in FABRIQUES and (tgt.type != "agent" or edge.targetHandle != "tools"):
+            erreurs.append(
+                {
+                    "node_id": src.id,
+                    "message": "Un outil ne peut etre relie qu'a la poignee 'tools' de l'Agent.",
+                }
+            )
+        elif src.type == "output":
+            erreurs.append(
+                {
+                    "node_id": src.id,
+                    "message": "Un bloc Sortie est terminal et ne peut pas avoir de lien sortant.",
+                }
+            )
+
+    entrees_reliees = {
+        e.source for e in wf.edges if e.target == agent.id and e.targetHandle != "tools"
+    }
+    for n in entrees:
+        if n.id not in entrees_reliees:
             erreurs.append({"node_id": n.id, "message": "Bloc Entree non relie a l'Agent."})
 
     sorties_reliees = {e.target for e in wf.edges if e.source == agent.id}
-    for n in wf.nodes:
-        if n.type == "output" and n.id not in sorties_reliees:
+    for n in sorties:
+        if n.id not in sorties_reliees:
             erreurs.append({"node_id": n.id, "message": "Bloc Sortie non relie a l'Agent."})
 
     return erreurs

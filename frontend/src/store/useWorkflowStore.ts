@@ -219,6 +219,70 @@ interface WorkflowStoreState {
   fetchHistory: () => Promise<void>;
 }
 
+export function getConnectionError(
+  nodes: AgentFlowNode[],
+  edges: AgentFlowEdge[],
+  connection: {
+    source?: string | null;
+    target?: string | null;
+    targetHandle?: string | null;
+  }
+): string | null {
+  const { source, target, targetHandle } = connection;
+  if (!source || !target) return 'Connexion incomplète.';
+  if (source === target) {
+    return 'Un bloc ne peut pas être relié à lui-même.';
+  }
+
+  const sourceNode = nodes.find((n) => n.id === source);
+  const targetNode = nodes.find((n) => n.id === target);
+  if (!sourceNode || !targetNode) return 'Bloc source ou cible introuvable.';
+
+  const srcType = sourceNode.type;
+  const tgtType = targetNode.type;
+
+  const isTool = (t?: string) => t === 'excel_tool' || t === 'fs_tool';
+
+  if (srcType === 'input') {
+    if (tgtType !== 'agent') {
+      return "Un bloc Entrée ne peut être relié qu'à l'Agent IA (jamais directement à la Sortie ou à un outil).";
+    }
+    if (targetHandle === 'tools') {
+      return "Le bloc Entrée doit être relié à l'entrée gauche de l'Agent IA, pas à sa poignée Outils.";
+    }
+  } else if (srcType === 'agent') {
+    if (tgtType !== 'output') {
+      return "La sortie de l'Agent IA ne peut être reliée qu'à un bloc Sortie.";
+    }
+  } else if (isTool(srcType)) {
+    if (tgtType !== 'agent') {
+      return "Un bloc Outil (Excel / Fichiers) doit être relié uniquement à la poignée Outils de l'Agent IA.";
+    }
+    if (targetHandle && targetHandle !== 'tools') {
+      return "Branchez cet outil sur la poignée Outils (en bas de l'Agent IA).";
+    }
+  } else if (srcType === 'output') {
+    return 'Un bloc Sortie est terminal et ne peut pas avoir de lien sortant.';
+  }
+
+  // Verify DAG (acyclic): check if target can already reach source
+  const visited = new Set<string>();
+  const stack = [target];
+  while (stack.length > 0) {
+    const cur = stack.pop()!;
+    if (cur === source) {
+      return 'Boucle interdite : le graphe visuel doit rester acyclique (DAG).';
+    }
+    if (visited.has(cur)) continue;
+    visited.add(cur);
+    for (const e of edges) {
+      if (e.source === cur) stack.push(e.target);
+    }
+  }
+
+  return null;
+}
+
 const initialFlow = payloadToFlow(DEMO_WORKFLOW);
 
 export const useWorkflowStore = create<WorkflowStoreState>((set, get) => ({
@@ -514,14 +578,6 @@ export const useWorkflowStore = create<WorkflowStoreState>((set, get) => ({
       const sourceNode = state.nodes.find((n) => n.id === connection.source);
       const targetNode = state.nodes.find((n) => n.id === connection.target);
 
-      const exists = state.edges.some(
-        (e) =>
-          e.source === connection.source &&
-          e.target === connection.target &&
-          (e.targetHandle ?? null) === (connection.targetHandle ?? null)
-      );
-      if (exists) return state;
-
       const normalizedConnection: Connection = {
         ...connection,
         targetHandle:
@@ -531,6 +587,21 @@ export const useWorkflowStore = create<WorkflowStoreState>((set, get) => ({
             ? 'tools'
             : null),
       };
+
+      const err = getConnectionError(state.nodes, state.edges, normalizedConnection);
+      if (err) {
+        return {
+          notice: { type: 'error', message: err },
+        };
+      }
+
+      const exists = state.edges.some(
+        (e) =>
+          e.source === normalizedConnection.source &&
+          e.target === normalizedConnection.target &&
+          (e.targetHandle ?? null) === (normalizedConnection.targetHandle ?? null)
+      );
+      if (exists) return state;
 
       return {
         edges: addEdge(
@@ -547,6 +618,22 @@ export const useWorkflowStore = create<WorkflowStoreState>((set, get) => ({
   },
 
   addNodeAtPosition: (type, position) => {
+    const existingNodes = get().nodes;
+    if (
+      (type === 'input' || type === 'agent' || type === 'output') &&
+      existingNodes.some((n) => n.type === type)
+    ) {
+      const label =
+        type === 'input' ? 'Entrée' : type === 'agent' ? 'Agent IA' : 'Sortie';
+      set({
+        notice: {
+          type: 'error',
+          message: `Un seul bloc ${label} est autorisé dans un workflow.`,
+        },
+      });
+      return;
+    }
+
     const idPrefix =
       type === 'excel_tool'
         ? 'excel'

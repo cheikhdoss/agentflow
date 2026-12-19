@@ -98,6 +98,19 @@ def test_validation_workflow_detecte_erreurs(tmp_path: Path):
     assert "non relie" in messages["fs"]
 
 
+def test_validation_bloque_liens_incoherents_entree_vers_sortie(tmp_path: Path):
+    from app.schemas import Edge
+
+    wf = workflow_pour_dossier(tmp_path)
+    wf.edges.append(Edge(source="in", target="out"))
+    wf.edges.append(Edge(source="excel", target="out"))
+
+    erreurs = valider_workflow(wf)
+    msgs = [e["message"] for e in erreurs]
+    assert any("Entree" in m and "Sortie" in m for m in msgs)
+    assert any("outil" in m.lower() and "tools" in m for m in msgs)
+
+
 def test_execution_bout_en_bout_avec_interruption_et_reprise(tmp_path: Path):
     wb = Workbook()
     ws = wb.active

@@ -53,7 +53,7 @@ export const DEMO_WORKFLOW: WorkflowPayload = {
       position: { x: 510, y: 390 },
       data: {
         root: 'workspace',
-        extensions: ['.xlsx', '.csv', '.txt'],
+        extensions: ['.xlsx', '.csv', '.txt', '.pdf', '.docx', '.md', '.json'],
         allow_write: true,
         allow_delete: false,
         human_review: true,
@@ -99,7 +99,7 @@ export function createDefaultNodeData(type: BlockType): BlockNodeData {
     case 'fs_tool':
       return {
         root: 'workspace',
-        extensions: ['.xlsx', '.csv', '.txt'],
+        extensions: ['.xlsx', '.csv', '.txt', '.pdf', '.docx', '.md', '.json'],
         allow_write: false,
         allow_delete: false,
         human_review: true,

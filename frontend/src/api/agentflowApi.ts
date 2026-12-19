@@ -228,6 +228,77 @@ export async function uploadWorkspaceFile(
   );
 }
 
+export interface WorkspaceExcelSheet {
+  name: string;
+  rows: Array<Array<string | number | boolean | null>>;
+  truncated: boolean;
+}
+
+export type WorkspacePreview =
+  | {
+      path: string;
+      name: string;
+      kind: 'excel';
+      sheets: WorkspaceExcelSheet[];
+    }
+  | {
+      path: string;
+      name: string;
+      kind: 'csv';
+      rows: Array<Array<string>>;
+      truncated: boolean;
+    }
+  | {
+      path: string;
+      name: string;
+      kind: 'pdf';
+      pageCount: number;
+      content: string;
+      truncated: boolean;
+    }
+  | {
+      path: string;
+      name: string;
+      kind: 'text';
+      content: string;
+      truncated: boolean;
+    };
+
+export async function previewWorkspaceFile(
+  baseUrl: string,
+  relativePath: string
+): Promise<WorkspacePreview> {
+  return requestJson<WorkspacePreview>(
+    baseUrl,
+    `/workspace/preview?path=${encodeURIComponent(relativePath)}`
+  );
+}
+
+export function getWorkspaceDownloadUrl(
+  baseUrl: string,
+  relativePath: string
+): string {
+  return `${baseUrl}/workspace/download?path=${encodeURIComponent(relativePath)}`;
+}
+
+export function getWorkspaceRawUrl(
+  baseUrl: string,
+  relativePath: string
+): string {
+  return `${baseUrl}/workspace/raw?path=${encodeURIComponent(relativePath)}`;
+}
+
+export async function deleteWorkspaceFile(
+  baseUrl: string,
+  relativePath: string
+): Promise<{ root: string; files: WorkspaceFileItem[] }> {
+  return requestJson<{ root: string; files: WorkspaceFileItem[] }>(
+    baseUrl,
+    `/workspace/file?path=${encodeURIComponent(relativePath)}`,
+    { method: 'DELETE' }
+  );
+}
+
 export interface RunEventHandlers {
   onNodeStart: (data: { node: string }) => void;
   onToolCall: (data: ToolCallPayload) => void;

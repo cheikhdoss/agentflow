@@ -14,17 +14,22 @@ logging.basicConfig(
     format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
 )
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import StreamingResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.types import Command
 from pydantic import BaseModel
 
 from app.compiler import compiler, valider_workflow
-from app.schemas import Workflow
-from app.tools.sandbox import chemin_sur, verifier_extension
+from app.schemas import EXTENSIONS_DOCUMENTS_DEFAUT, Workflow
+from app.tools.sandbox import (
+    WORKSPACE_LOCK,
+    chemin_sur,
+    extraire_texte_document,
+    verifier_extension,
+)
 
 DB_PATH = Path("agentflow.db")
 CHECKPOINT_DB_PATH = Path("agentflow_checkpoints.db")
@@ -370,11 +375,143 @@ def televerser_workspace(body: UploadFileRequest):
     try:
         nom_propre = Path(body.filename).name
         cible = chemin_sur(racine, nom_propre)
-        verifier_extension(cible, [".xlsx", ".csv", ".txt"])
+        verifier_extension(cible, EXTENSIONS_DOCUMENTS_DEFAUT)
         donnees = base64.b64decode(body.content_base64)
-        if len(donnees) > 10 * 1024 * 1024:
-            raise ValueError("Fichier trop volumineux (max 10 Mo).")
-        cible.write_bytes(donnees)
+        if len(donnees) > 15 * 1024 * 1024:
+            raise ValueError("Fichier trop volumineux (max 15 Mo).")
+        with WORKSPACE_LOCK:
+            cible.write_bytes(donnees)
     except Exception as erreur:
         raise HTTPException(status_code=400, detail=str(erreur))
+    return _lister_workspace(racine)
+
+
+def _cell_to_json(val: Any) -> Any:
+    if val is None or isinstance(val, (str, int, float, bool)):
+        return val
+    return str(val)
+
+
+@app.get("/workspace/preview")
+def previsualiser_workspace(path: str = Query(..., min_length=1)):
+    import csv
+    from openpyxl import load_workbook
+
+    racine = Path("workspace")
+    try:
+        cible = chemin_sur(racine, path)
+    except Exception as erreur:
+        raise HTTPException(status_code=400, detail=str(erreur))
+
+    if not cible.exists() or not cible.is_file():
+        raise HTTPException(status_code=404, detail="Fichier introuvable dans workspace/.")
+
+    rel = cible.resolve().relative_to(racine.resolve()).as_posix()
+    ext = cible.suffix.lower()
+
+    if ext == ".xlsx":
+        try:
+            with WORKSPACE_LOCK:
+                wb = load_workbook(cible, data_only=True, read_only=True)
+                sheets = []
+                for nom in wb.sheetnames:
+                    ws = wb[nom]
+                    rows = []
+                    truncated = False
+                    for idx, row in enumerate(ws.iter_rows(values_only=True)):
+                        if idx >= 200:
+                            truncated = True
+                            break
+                        rows.append([_cell_to_json(v) for v in row[:30]])
+                    sheets.append({"name": nom, "rows": rows, "truncated": truncated})
+                wb.close()
+            return {"path": rel, "name": cible.name, "kind": "excel", "sheets": sheets}
+        except Exception as erreur:
+            raise HTTPException(status_code=400, detail=f"Impossible de lire le classeur Excel : {erreur}")
+
+    if ext == ".csv":
+        try:
+            raw = cible.read_text(encoding="utf-8", errors="replace")
+            rows = []
+            truncated = False
+            for idx, row in enumerate(csv.reader(raw.splitlines())):
+                if idx >= 200:
+                    truncated = True
+                    break
+                rows.append(row[:30])
+            return {"path": rel, "name": cible.name, "kind": "csv", "rows": rows, "truncated": truncated}
+        except Exception as erreur:
+            raise HTTPException(status_code=400, detail=f"Impossible de lire le CSV : {erreur}")
+
+    if ext == ".pdf":
+        try:
+            with WORKSPACE_LOCK:
+                contenu, truncated, meta = extraire_texte_document(cible, 40 * 1024)
+            return {
+                "path": rel,
+                "name": cible.name,
+                "kind": "pdf",
+                "pageCount": meta.get("pageCount", 0),
+                "content": contenu,
+                "truncated": truncated,
+            }
+        except Exception as erreur:
+            raise HTTPException(status_code=400, detail=f"Impossible de lire le PDF : {erreur}")
+
+    try:
+        max_bytes = 40 * 1024
+        with WORKSPACE_LOCK:
+            contenu, truncated, _ = extraire_texte_document(cible, max_bytes)
+        return {"path": rel, "name": cible.name, "kind": "text", "content": contenu, "truncated": truncated}
+    except Exception as erreur:
+        raise HTTPException(status_code=400, detail=f"Impossible de lire le fichier : {erreur}")
+
+
+@app.get("/workspace/raw")
+def afficher_brut_workspace(path: str = Query(..., min_length=1)):
+    racine = Path("workspace")
+    try:
+        cible = chemin_sur(racine, path)
+    except Exception as erreur:
+        raise HTTPException(status_code=400, detail=str(erreur))
+
+    if not cible.exists() or not cible.is_file():
+        raise HTTPException(status_code=404, detail="Fichier introuvable dans workspace/.")
+
+    media_type = "application/pdf" if cible.suffix.lower() == ".pdf" else "text/plain; charset=utf-8"
+    return FileResponse(
+        cible,
+        media_type=media_type,
+        headers={"Content-Disposition": f'inline; filename="{cible.name}"'},
+    )
+
+
+@app.get("/workspace/download")
+def telecharger_workspace(path: str = Query(..., min_length=1)):
+    racine = Path("workspace")
+    try:
+        cible = chemin_sur(racine, path)
+    except Exception as erreur:
+        raise HTTPException(status_code=400, detail=str(erreur))
+
+    if not cible.exists() or not cible.is_file():
+        raise HTTPException(status_code=404, detail="Fichier introuvable dans workspace/.")
+
+    return FileResponse(cible, filename=cible.name, media_type="application/octet-stream")
+
+
+@app.delete("/workspace/file")
+def supprimer_fichier_workspace(path: str = Query(..., min_length=1)):
+    racine = Path("workspace")
+    try:
+        cible = chemin_sur(racine, path)
+    except Exception as erreur:
+        raise HTTPException(status_code=400, detail=str(erreur))
+
+    if cible.resolve() == racine.resolve():
+        raise HTTPException(status_code=400, detail="Impossible de supprimer la racine workspace/.")
+    if not cible.exists() or not cible.is_file():
+        raise HTTPException(status_code=404, detail="Fichier introuvable dans workspace/.")
+
+    cible.unlink()
     return _lister_workspace(racine)

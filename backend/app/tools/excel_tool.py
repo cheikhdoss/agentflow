@@ -7,7 +7,13 @@ from langchain_core.tools import BaseTool, tool
 from openpyxl import Workbook, load_workbook
 
 from app.schemas import ExcelConfig
-from app.tools.sandbox import chemin_sur, journaliser_appel, verifier_extension
+from app.tools.sandbox import (
+    WORKSPACE_LOCK,
+    chemin_sur,
+    journaliser_appel,
+    sauvegarder_classeur_atomique,
+    verifier_extension,
+)
 
 MAX_LIGNES_LECTURE = 500
 
@@ -23,18 +29,19 @@ def fabrique_excel(config: ExcelConfig) -> list[BaseTool]:
         try:
             cible = chemin_sur(racine, fichier)
             verifier_extension(cible, [".xlsx"])
-            classeur = load_workbook(cible, data_only=True, read_only=True)
-            try:
-                infos = [
-                    {
-                        "feuille": nom,
-                        "lignes": classeur[nom].max_row,
-                        "colonnes": classeur[nom].max_column,
-                    }
-                    for nom in classeur.sheetnames
-                ]
-            finally:
-                classeur.close()
+            with WORKSPACE_LOCK:
+                classeur = load_workbook(cible, data_only=True, read_only=True)
+                try:
+                    infos = [
+                        {
+                            "feuille": nom,
+                            "lignes": classeur[nom].max_row,
+                            "colonnes": classeur[nom].max_column,
+                        }
+                        for nom in classeur.sheetnames
+                    ]
+                finally:
+                    classeur.close()
             res = json.dumps(infos, ensure_ascii=False)
         except Exception as erreur:
             res = f"Erreur : {erreur}"
@@ -48,14 +55,15 @@ def fabrique_excel(config: ExcelConfig) -> list[BaseTool]:
         try:
             cible = chemin_sur(racine, fichier)
             verifier_extension(cible, [".xlsx"])
-            classeur = load_workbook(cible, data_only=True, read_only=True)
-            try:
-                if feuille not in classeur.sheetnames:
-                    raise ValueError(f"Feuille inconnue : {feuille}")
-                ws = classeur[feuille]
-                valeurs = [[c.value for c in ligne] for ligne in ws[plage]]
-            finally:
-                classeur.close()
+            with WORKSPACE_LOCK:
+                classeur = load_workbook(cible, data_only=True, read_only=True)
+                try:
+                    if feuille not in classeur.sheetnames:
+                        raise ValueError(f"Feuille inconnue : {feuille}")
+                    ws = classeur[feuille]
+                    valeurs = [[c.value for c in ligne] for ligne in ws[plage]]
+                finally:
+                    classeur.close()
             res = json.dumps(valeurs[:MAX_LIGNES_LECTURE], default=str, ensure_ascii=False)
         except Exception as erreur:
             res = f"Erreur : {erreur}"
@@ -76,16 +84,15 @@ def fabrique_excel(config: ExcelConfig) -> list[BaseTool]:
         try:
             cible = chemin_sur(racine, fichier)
             verifier_extension(cible, [".xlsx"])
-            classeur = load_workbook(cible)
-            try:
+            with WORKSPACE_LOCK:
+                classeur = load_workbook(cible)
                 if feuille not in classeur.sheetnames:
+                    classeur.close()
                     raise ValueError(f"Feuille inconnue : {feuille}")
                 ws = classeur[feuille]
                 for ref, valeur in cellules.items():
                     ws[ref] = valeur
-                classeur.save(cible)
-            finally:
-                classeur.close()
+                sauvegarder_classeur_atomique(classeur, cible)
             res = f"{len(cellules)} cellule(s) ecrite(s) dans {fichier} ({feuille})."
         except Exception as erreur:
             res = f"Erreur : {erreur}"
@@ -106,16 +113,15 @@ def fabrique_excel(config: ExcelConfig) -> list[BaseTool]:
         try:
             cible = chemin_sur(racine, fichier)
             verifier_extension(cible, [".xlsx"])
-            classeur = load_workbook(cible)
-            try:
+            with WORKSPACE_LOCK:
+                classeur = load_workbook(cible)
                 if nom in classeur.sheetnames:
+                    classeur.close()
                     raise ValueError(f"La feuille '{nom}' existe deja.")
                 ws = classeur.create_sheet(title=nom)
                 if en_tetes:
                     ws.append(en_tetes)
-                classeur.save(cible)
-            finally:
-                classeur.close()
+                sauvegarder_classeur_atomique(classeur, cible)
             res = f"Feuille '{nom}' ajoutee dans {fichier}."
         except Exception as erreur:
             res = f"Erreur : {erreur}"
@@ -136,17 +142,16 @@ def fabrique_excel(config: ExcelConfig) -> list[BaseTool]:
         try:
             cible = chemin_sur(racine, fichier)
             verifier_extension(cible, [".xlsx"])
-            cible.parent.mkdir(parents=True, exist_ok=True)
-            classeur = Workbook()
-            # Supprimer la feuille par defaut si des feuilles sont fournies
-            if feuilles:
-                classeur.remove(classeur.active)
-                for nom, en_tetes in feuilles.items():
-                    ws = classeur.create_sheet(title=nom)
-                    if en_tetes:
-                        ws.append(en_tetes)
-            classeur.save(cible)
-            classeur.close()
+            with WORKSPACE_LOCK:
+                classeur = Workbook()
+                # Supprimer la feuille par defaut si des feuilles sont fournies
+                if feuilles:
+                    classeur.remove(classeur.active)
+                    for nom, en_tetes in feuilles.items():
+                        ws = classeur.create_sheet(title=nom)
+                        if en_tetes:
+                            ws.append(en_tetes)
+                sauvegarder_classeur_atomique(classeur, cible)
             res = f"Classeur cree : {fichier}"
         except Exception as erreur:
             res = f"Erreur : {erreur}"

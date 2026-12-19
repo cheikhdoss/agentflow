@@ -29,9 +29,12 @@ class ExcelConfig(BaseModel):
     human_review: bool = True
 
 
+EXTENSIONS_DOCUMENTS_DEFAUT = [".xlsx", ".csv", ".txt", ".pdf", ".docx", ".md", ".json"]
+
+
 class FsConfig(BaseModel):
     root: str
-    extensions: list[str] = Field(default_factory=lambda: [".xlsx", ".csv", ".txt"])
+    extensions: list[str] = Field(default_factory=lambda: list(EXTENSIONS_DOCUMENTS_DEFAUT))
     allow_write: bool = False
     allow_delete: bool = False
     human_review: bool = True

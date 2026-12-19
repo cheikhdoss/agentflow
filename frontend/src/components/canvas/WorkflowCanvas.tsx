@@ -11,7 +11,7 @@ import {
 } from '@xyflow/react';
 import { AnimatePresence, motion } from 'motion/react';
 import { AlertTriangle, ChevronLeft, ChevronRight, RotateCcw } from 'lucide-react';
-import { useWorkflowStore } from '../../store/useWorkflowStore';
+import { getConnectionError, useWorkflowStore } from '../../store/useWorkflowStore';
 import type { BlockType } from '../../types/workflow';
 import { CurrentFlowEdge, type CurrentFlowEdgeData } from './CurrentFlowEdge';
 import { nodeTypes } from './CustomNodes';
@@ -171,6 +171,12 @@ export function WorkflowCanvas() {
     });
   }, [edges, nodeTypeById, visualFlowStage, pendingInterrupt]);
 
+  const isValidConnection = useCallback(
+    (connection: Edge | { source: string; target: string; targetHandle?: string | null }) =>
+      getConnectionError(nodes, edges, connection) === null,
+    [nodes, edges]
+  );
+
   const onDragOver = useCallback((event: DragEvent<HTMLDivElement>) => {
     event.preventDefault();
     event.dataTransfer.dropEffect = 'move';
@@ -303,6 +309,7 @@ export function WorkflowCanvas() {
         onNodesChange={onNodesChange}
         onEdgesChange={onEdgesChange}
         onConnect={onConnect}
+        isValidConnection={isValidConnection}
         onDrop={onDrop}
         onDragOver={onDragOver}
         onNodeClick={(_, node) => selectNode(node.id)}

@@ -121,17 +121,17 @@ export function RightDrawer({ onOpenApiSettings }: RightDrawerProps) {
             key="right-drawer"
             initial={
               isFullscreen
-                ? { opacity: 0 }
+                ? { opacity: 0, width: '100vw' }
                 : { x: width, width: 0, opacity: 0 }
             }
             animate={
               isFullscreen
-                ? { opacity: 1, x: 0 }
+                ? { opacity: 1, x: 0, width: '100vw' }
                 : { x: 0, width, opacity: 1 }
             }
             exit={
               isFullscreen
-                ? { opacity: 0 }
+                ? { opacity: 0, width: '100vw' }
                 : { x: width, width: 0, opacity: 0 }
             }
             transition={isResizing ? { duration: 0 } : SLIDE_SPRING}
@@ -139,7 +139,7 @@ export function RightDrawer({ onOpenApiSettings }: RightDrawerProps) {
             onTouchEnd={handleTouchEnd}
             className={
               isFullscreen
-                ? 'fixed inset-0 z-50 w-screen h-[100dvh] bg-white flex flex-col overflow-hidden'
+                ? 'fixed inset-0 z-50 h-[100dvh] max-w-none bg-white flex flex-col overflow-hidden'
                 : 'fixed lg:relative right-0 top-14 bottom-0 lg:top-auto lg:bottom-auto max-w-[92vw] bg-white border-l border-zinc-200/80 flex flex-col shrink-0 overflow-hidden z-30 lg:z-20 shadow-[-12px_0_32px_-12px_rgba(0,0,0,0.25)] lg:shadow-none'
             }
           >

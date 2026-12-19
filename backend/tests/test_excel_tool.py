@@ -78,3 +78,43 @@ def test_bac_a_sable_bloque_evasion(tmp_path: Path):
         {"fichier": "notes.xlsx", "feuille": "Inconnue", "plage": "A1:A2"}
     )
     assert "Feuille inconnue : Inconnue" in res_feuille
+
+
+def test_ecritures_paralleles_ne_corrompent_pas_le_zip_excel(tmp_path: Path):
+    from concurrent.futures import ThreadPoolExecutor
+    import zipfile
+    from openpyxl import load_workbook
+
+    chemin = tmp_path / "multi.xlsx"
+    wb = Workbook()
+    ws1 = wb.active
+    ws1.title = "Maths"
+    ws1.append(["Etudiant", "Note"])
+    ws1.append(["Awa", 16])
+    for nom in ("IA", "GL"):
+        ws = wb.create_sheet(title=nom)
+        ws.append(["Etudiant", "Note"])
+        ws.append(["Awa", 15])
+    wb.save(chemin)
+    wb.close()
+
+    outils = {o.name: o for o in fabrique_excel(ExcelConfig(root=str(tmp_path), allow_write=True))}
+    ecrire = outils["excel_ecrire_cellules"]
+
+    def maj(feuille: str, valeur: str) -> str:
+        return ecrire.invoke({"fichier": "multi.xlsx", "feuille": feuille, "cellules": {"C1": "Moyenne", "C2": valeur}})
+
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        resultats = list(pool.map(lambda args: maj(*args), [("Maths", "16.0"), ("IA", "15.5"), ("GL", "15.0")]))
+
+    assert all(not r.startswith("Erreur") for r in resultats)
+    with zipfile.ZipFile(chemin) as zf:
+        assert zf.testzip() is None
+
+    wb_check = load_workbook(chemin, data_only=True)
+    try:
+        assert wb_check["Maths"]["C2"].value == "16.0"
+        assert wb_check["IA"]["C2"].value == "15.5"
+        assert wb_check["GL"]["C2"].value == "15.0"
+    finally:
+        wb_check.close()

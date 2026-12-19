@@ -58,3 +58,46 @@ def test_fs_ecriture_deplacement_et_bac_a_sable(tmp_path: Path):
         {"source": "archives/ancien.csv", "destination": "../dehors.csv"}
     )
     assert evasion.startswith("Erreur : Chemin hors du dossier autorise")
+
+
+def test_fs_lecture_pdf_et_docx(tmp_path: Path):
+    import zipfile
+
+    # Minimal valid PDF containing "Rapport M2GL PDF"
+    pdf_bytes = (
+        b"%PDF-1.4\n"
+        b"1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n"
+        b"2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj\n"
+        b"3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 300 144] "
+        b"/Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >> endobj\n"
+        b"4 0 obj << /Length 44 >> stream\n"
+        b"BT /F1 12 Tf 20 80 Td (Rapport M2GL PDF) Tj ET\n"
+        b"endstream endobj\n"
+        b"5 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> endobj\n"
+        b"xref\n0 6\n"
+        b"0000000000 65535 f \n"
+        b"0000000009 00000 n \n"
+        b"0000000058 00000 n \n"
+        b"0000000115 00000 n \n"
+        b"0000000241 00000 n \n"
+        b"0000000335 00000 n \n"
+        b"trailer << /Size 6 /Root 1 0 R >>\nstartxref\n405\n%%EOF\n"
+    )
+    (tmp_path / "sujet.pdf").write_bytes(pdf_bytes)
+
+    # Minimal valid DOCX
+    docx_path = tmp_path / "memo.docx"
+    with zipfile.ZipFile(docx_path, "w") as zf:
+        zf.writestr(
+            "word/document.xml",
+            '<?xml version="1.0" encoding="UTF-8"?>'
+            '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+            "<w:body><w:p><w:r><w:t>Synthese Word M2GL</w:t></w:r></w:p></w:body></w:document>",
+        )
+
+    outils = {o.name: o for o in fabrique_fs(FsConfig(root=str(tmp_path)))}
+    txt_pdf = outils["fs_lire_texte"].invoke({"fichier": "sujet.pdf"})
+    assert "Rapport M2GL PDF" in txt_pdf
+
+    txt_docx = outils["fs_lire_texte"].invoke({"fichier": "memo.docx"})
+    assert "Synthese Word M2GL" in txt_docx

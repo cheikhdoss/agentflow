@@ -7,7 +7,13 @@ from pathlib import Path
 from langchain_core.tools import BaseTool, tool
 
 from app.schemas import FsConfig
-from app.tools.sandbox import chemin_sur, journaliser_appel, verifier_extension
+from app.tools.sandbox import (
+    WORKSPACE_LOCK,
+    chemin_sur,
+    extraire_texte_document,
+    journaliser_appel,
+    verifier_extension,
+)
 
 MAX_OCTETS_LECTURE = 20 * 1024  # 20 Ko
 
@@ -46,16 +52,15 @@ def fabrique_fs(config: FsConfig) -> list[BaseTool]:
 
     @tool
     def fs_lire_texte(fichier: str) -> str:
-        """Lit un fichier texte dans le bac a sable (limite a 20 Ko)."""
+        """Lit le texte d'un document autorise (.txt, .csv, .md, .json, .pdf, .docx) dans le bac a sable (limite a 20 Ko)."""
         debut = time.perf_counter()
         try:
             cible = chemin_sur(racine, fichier)
             verifier_extension(cible, extensions)
             if not cible.exists() or not cible.is_file():
                 raise ValueError(f"Fichier introuvable : {fichier}")
-            donnees = cible.read_bytes()
-            tronque = len(donnees) > MAX_OCTETS_LECTURE
-            texte = donnees[:MAX_OCTETS_LECTURE].decode("utf-8", errors="replace")
+            with WORKSPACE_LOCK:
+                texte, tronque, _ = extraire_texte_document(cible, MAX_OCTETS_LECTURE)
             if tronque:
                 texte += "\n... [contenu tronque a 20 Ko]"
             res = texte
@@ -71,8 +76,9 @@ def fabrique_fs(config: FsConfig) -> list[BaseTool]:
         try:
             cible = chemin_sur(racine, fichier)
             verifier_extension(cible, extensions)
-            cible.parent.mkdir(parents=True, exist_ok=True)
-            cible.write_text(contenu, encoding="utf-8")
+            with WORKSPACE_LOCK:
+                cible.parent.mkdir(parents=True, exist_ok=True)
+                cible.write_text(contenu, encoding="utf-8")
             res = f"Fichier ecrit : {fichier}"
         except Exception as erreur:
             res = f"Erreur : {erreur}"
@@ -101,13 +107,14 @@ def fabrique_fs(config: FsConfig) -> list[BaseTool]:
         try:
             src = chemin_sur(racine, source)
             dst = chemin_sur(racine, destination)
-            if not src.exists():
-                raise ValueError(f"Source introuvable : {source}")
-            if src.is_file():
-                verifier_extension(src, extensions)
-                verifier_extension(dst, extensions)
-            dst.parent.mkdir(parents=True, exist_ok=True)
-            shutil.move(str(src), str(dst))
+            with WORKSPACE_LOCK:
+                if not src.exists():
+                    raise ValueError(f"Source introuvable : {source}")
+                if src.is_file():
+                    verifier_extension(src, extensions)
+                    verifier_extension(dst, extensions)
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                shutil.move(str(src), str(dst))
             res = f"Deplace : {source} -> {destination}"
         except Exception as erreur:
             res = f"Erreur : {erreur}"
@@ -123,9 +130,10 @@ def fabrique_fs(config: FsConfig) -> list[BaseTool]:
         try:
             cible = chemin_sur(racine, fichier)
             verifier_extension(cible, extensions)
-            if not cible.exists() or not cible.is_file():
-                raise ValueError(f"Fichier introuvable : {fichier}")
-            cible.unlink()
+            with WORKSPACE_LOCK:
+                if not cible.exists() or not cible.is_file():
+                    raise ValueError(f"Fichier introuvable : {fichier}")
+                cible.unlink()
             res = f"Fichier supprime : {fichier}"
         except Exception as erreur:
             res = f"Erreur : {erreur}"

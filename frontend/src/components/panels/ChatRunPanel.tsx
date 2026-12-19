@@ -10,6 +10,8 @@ import {
   ChevronRight,
   Clock,
   Cpu,
+  Download,
+  Eye,
   FileSpreadsheet,
   FileText,
   Folder,
@@ -28,7 +30,12 @@ import {
   X,
   Zap,
 } from 'lucide-react';
-import { BUILTIN_API_BASE, uploadWorkspaceFile } from '../../api/agentflowApi';
+import {
+  BUILTIN_API_BASE,
+  deleteWorkspaceFile,
+  getWorkspaceDownloadUrl,
+  uploadWorkspaceFile,
+} from '../../api/agentflowApi';
 import { DEMO_PROMPT } from '../../data/demoWorkflow';
 import { useWorkflowStore } from '../../store/useWorkflowStore';
 import type {
@@ -40,6 +47,7 @@ import type {
   TraceEvent,
 } from '../../types/workflow';
 import { GlassButton } from '../liquid-glass/glass-button';
+import { WorkspacePreviewModal } from './WorkspacePreviewModal';
 
 interface ChatRunPanelProps {
   onOpenApiSettings: () => void;
@@ -167,12 +175,18 @@ function TimelineStep({
   event,
   isLast,
   outputFormat,
+  apiBaseUrl,
+  generatedFilePath,
+  onPreviewFile,
   onAllowOffTopicAndRetry,
   canRetryOffTopic,
 }: {
   event: TraceEvent;
   isLast: boolean;
   outputFormat: 'markdown' | 'text';
+  apiBaseUrl: string;
+  generatedFilePath?: string | null;
+  onPreviewFile?: (path: string) => void;
   onAllowOffTopicAndRetry?: () => void;
   canRetryOffTopic?: boolean;
 }) {
@@ -362,6 +376,32 @@ function TimelineStep({
             <pre className="px-3 py-2.5 bg-white border-t border-zinc-100 font-mono text-[10.5px] text-zinc-700 overflow-x-auto whitespace-pre-wrap break-words leading-relaxed">
               {formatJson(event.toolResult.content)}
             </pre>
+          )}
+
+          {!isErr && generatedFilePath && onPreviewFile && (
+            <div className="px-3 py-2 bg-white border-t border-zinc-100 flex items-center justify-between gap-2">
+              <span className="font-mono text-[10.5px] text-zinc-700 truncate">
+                {generatedFilePath}
+              </span>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => onPreviewFile(generatedFilePath)}
+                  className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-zinc-800 bg-zinc-100 hover:bg-zinc-200 rounded-lg transition-colors"
+                >
+                  <Eye className="w-3 h-3" />
+                  Aperçu
+                </button>
+                <a
+                  href={getWorkspaceDownloadUrl(apiBaseUrl, generatedFilePath)}
+                  download={generatedFilePath.split('/').pop()}
+                  className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-white bg-zinc-950 hover:bg-zinc-800 rounded-lg transition-colors"
+                >
+                  <Download className="w-3 h-3" />
+                  Télécharger
+                </a>
+              </div>
+            </div>
           )}
         </div>
       </div>
@@ -595,9 +635,12 @@ export function ChatRunPanel({ onOpenApiSettings }: ChatRunPanelProps) {
 
   const [prompt, setPrompt] = useState(DEMO_PROMPT);
   const [showFilesTab, setShowFilesTab] = useState(false);
+  const [previewFilePath, setPreviewFilePath] = useState<string | null>(null);
   const [isUploadingFile, setIsUploadingFile] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [attachedFileName, setAttachedFileName] = useState<string | null>(null);
+  const [confirmDeletePath, setConfirmDeletePath] = useState<string | null>(null);
+  const [deletingPath, setDeletingPath] = useState<string | null>(null);
   const scrollEndRef = useRef<HTMLDivElement>(null);
   const workspaceFileInputRef = useRef<HTMLInputElement>(null);
   const chatAttachInputRef = useRef<HTMLInputElement>(null);
@@ -630,6 +673,24 @@ export function ChatRunPanel({ onOpenApiSettings }: ChatRunPanelProps) {
       );
     } finally {
       setIsUploadingFile(false);
+    }
+  };
+
+  const handleDeleteWorkspaceFile = async (relativePath: string, fileName: string) => {
+    setDeletingPath(relativePath);
+    setUploadError(null);
+    try {
+      await deleteWorkspaceFile(apiBaseUrl, relativePath);
+      if (previewFilePath === relativePath) setPreviewFilePath(null);
+      if (attachedFileName === fileName) setAttachedFileName(null);
+      setConfirmDeletePath(null);
+      await refreshWorkspaceFiles();
+    } catch (err) {
+      setUploadError(
+        err instanceof Error ? err.message : 'Échec de la suppression du fichier.'
+      );
+    } finally {
+      setDeletingPath(null);
     }
   };
 
@@ -670,6 +731,39 @@ export function ChatRunPanel({ onOpenApiSettings }: ChatRunPanelProps) {
   useEffect(() => {
     scrollEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [traceEvents.length, pendingInterrupt]);
+
+  useEffect(() => {
+    if (runStatus === 'completed') {
+      void refreshWorkspaceFiles();
+    }
+  }, [runStatus, refreshWorkspaceFiles]);
+
+  const toolCallArgsById = useMemo(() => {
+    const map = new Map<string, { name: string; args: Record<string, unknown> }>();
+    for (const ev of traceEvents) {
+      if (ev.kind === 'tool_call') {
+        map.set(ev.toolCall.id, { name: ev.toolCall.name, args: ev.toolCall.args });
+      }
+    }
+    return map;
+  }, [traceEvents]);
+
+  const getGeneratedFilePath = (ev: TraceEvent): string | null => {
+    if (ev.kind !== 'tool_result') return null;
+    if (!WRITE_TOOLS.has(ev.toolResult.name)) return null;
+    if (ev.toolResult.name === 'fs_creer_dossier' || ev.toolResult.name === 'fs_supprimer') {
+      return null;
+    }
+    const call = toolCallArgsById.get(ev.toolResult.tool_call_id);
+    if (!call) return null;
+    const raw =
+      call.args.destination ??
+      call.args.fichier ??
+      call.args.classeur ??
+      call.args.chemin ??
+      call.args.path;
+    return typeof raw === 'string' && raw.trim() ? raw.trim() : null;
+  };
 
   const isRunning = runStatus === 'running' || runStatus === 'waiting_approval';
   const isBuiltinEngine = apiBaseUrl === BUILTIN_API_BASE;
@@ -780,7 +874,7 @@ export function ChatRunPanel({ onOpenApiSettings }: ChatRunPanelProps) {
             <input
               ref={workspaceFileInputRef}
               type="file"
-              accept=".xlsx,.csv,.txt"
+              accept=".xlsx,.csv,.txt,.pdf,.docx,.md,.json"
               onChange={(e) => void handleUploadWorkspaceFile(e)}
               className="hidden"
             />
@@ -788,7 +882,7 @@ export function ChatRunPanel({ onOpenApiSettings }: ChatRunPanelProps) {
               type="button"
               disabled={isUploadingFile}
               onClick={() => workspaceFileInputRef.current?.click()}
-              title="Importer un fichier (.xlsx, .csv, .txt) dans workspace/"
+              title="Importer un document (.xlsx, .csv, .txt, .pdf, .docx, .md, .json) dans workspace/"
               className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium text-emerald-800 bg-emerald-50 border border-emerald-200 hover:bg-emerald-100/70 rounded-lg transition-colors disabled:opacity-50"
             >
               {isUploadingFile ? (
@@ -892,6 +986,9 @@ export function ChatRunPanel({ onOpenApiSettings }: ChatRunPanelProps) {
                   event={ev}
                   isLast={index === traceEvents.length - 1}
                   outputFormat={outputFormat}
+                  apiBaseUrl={apiBaseUrl}
+                  generatedFilePath={getGeneratedFilePath(ev)}
+                  onPreviewFile={(path) => setPreviewFilePath(path)}
                   canRetryOffTopic={
                     !isRunning && !allowOffTopic && index >= traceEvents.length - 2
                   }
@@ -1098,7 +1195,7 @@ export function ChatRunPanel({ onOpenApiSettings }: ChatRunPanelProps) {
                   <input
                     ref={chatAttachInputRef}
                     type="file"
-                    accept=".xlsx,.csv,.txt"
+                    accept=".xlsx,.csv,.txt,.pdf,.docx,.md,.json"
                     onChange={(e) => void handleUploadWorkspaceFile(e, true)}
                     className="hidden"
                   />
@@ -1106,7 +1203,7 @@ export function ChatRunPanel({ onOpenApiSettings }: ChatRunPanelProps) {
                     type="button"
                     disabled={isRunning || isUploadingFile}
                     onClick={() => chatAttachInputRef.current?.click()}
-                    title="Joindre un fichier source (.xlsx, .csv, .txt) dans workspace/"
+                    title="Joindre un document source (.xlsx, .csv, .txt, .pdf, .docx, .md, .json)"
                     className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium rounded-lg border border-zinc-200 bg-white text-zinc-700 hover:border-zinc-400 hover:text-zinc-950 transition-colors disabled:opacity-50 shrink-0"
                   >
                     {isUploadingFile ? (
@@ -1187,7 +1284,7 @@ export function ChatRunPanel({ onOpenApiSettings }: ChatRunPanelProps) {
             <span className="font-mono text-zinc-900">workspace/</span> manipulés
             par les outils Excel et Fichiers. Cliquez sur{' '}
             <span className="font-medium text-emerald-700">Importer</span> pour ajouter
-            votre propre document (.xlsx, .csv, .txt).
+            votre propre document (.xlsx, .csv, .txt, .pdf, .docx, .md, .json).
           </div>
           {uploadError && (
             <div className="border border-red-200 bg-red-50 rounded-xl p-2.5 text-xs text-red-700">
@@ -1202,28 +1299,100 @@ export function ChatRunPanel({ onOpenApiSettings }: ChatRunPanelProps) {
           ) : (
             <div className="divide-y divide-zinc-100 border border-zinc-200/80 rounded-2xl bg-white overflow-hidden">
               {workspaceFiles.map((file) => {
-                const isXlsx = file.name.endsWith('.xlsx');
+                const lowerName = file.name.toLowerCase();
+                const isXlsx = lowerName.endsWith('.xlsx');
+                const isPdf = lowerName.endsWith('.pdf');
+                const isFile = file.type === 'file';
                 return (
                   <div
                     key={file.relativePath}
                     className="px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs hover:bg-zinc-50 transition-colors"
                   >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      {file.type === 'directory' ? (
+                    <button
+                      type="button"
+                      disabled={!isFile}
+                      onClick={() => isFile && setPreviewFilePath(file.relativePath)}
+                      className={`flex items-center gap-2.5 min-w-0 flex-1 text-left ${
+                        isFile ? 'cursor-pointer' : 'cursor-default'
+                      }`}
+                    >
+                      {!isFile ? (
                         <Folder className="w-4 h-4 text-amber-600 shrink-0" />
                       ) : isXlsx ? (
                         <FileSpreadsheet className="w-4 h-4 text-emerald-600 shrink-0" />
+                      ) : isPdf ? (
+                        <FileText className="w-4 h-4 text-red-600 shrink-0" />
                       ) : (
-                        <FileText className="w-4 h-4 text-zinc-400 shrink-0" />
+                        <FileText className="w-4 h-4 text-zinc-500 shrink-0" />
                       )}
                       <span className="font-mono text-[11.5px] text-zinc-900 truncate">
                         {file.relativePath}
                       </span>
-                    </div>
-                    {file.type === 'file' && (
-                      <span className="font-mono text-[10.5px] text-zinc-500 tabular-nums shrink-0">
-                        {formatBytes(file.size)}
-                      </span>
+                    </button>
+
+                    {isFile && (
+                      <div className="flex items-center gap-1 shrink-0">
+                        {confirmDeletePath === file.relativePath ? (
+                          <>
+                            <button
+                              type="button"
+                              disabled={deletingPath === file.relativePath}
+                              onClick={() =>
+                                void handleDeleteWorkspaceFile(file.relativePath, file.name)
+                              }
+                              className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold text-white bg-red-600 hover:bg-red-700 rounded-lg transition-colors disabled:opacity-60"
+                            >
+                              {deletingPath === file.relativePath ? (
+                                <Loader2 className="w-3 h-3 animate-spin" />
+                              ) : (
+                                <Trash2 className="w-3 h-3" />
+                              )}
+                              Supprimer
+                            </button>
+                            <button
+                              type="button"
+                              disabled={deletingPath === file.relativePath}
+                              onClick={() => setConfirmDeletePath(null)}
+                              className="px-2 py-1 text-[11px] font-medium text-zinc-600 hover:text-zinc-950 hover:bg-zinc-200/70 rounded-lg transition-colors"
+                            >
+                              Annuler
+                            </button>
+                          </>
+                        ) : (
+                          <>
+                            <span className="font-mono text-[10px] text-zinc-400 tabular-nums mr-1">
+                              {formatBytes(file.size)}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => setPreviewFilePath(file.relativePath)}
+                              title="Prévisualiser en direct"
+                              aria-label={`Prévisualiser ${file.name}`}
+                              className="p-1.5 text-zinc-500 hover:text-zinc-950 hover:bg-zinc-200/70 rounded-lg transition-colors"
+                            >
+                              <Eye className="w-3.5 h-3.5" />
+                            </button>
+                            <a
+                              href={getWorkspaceDownloadUrl(apiBaseUrl, file.relativePath)}
+                              download={file.name}
+                              title="Télécharger"
+                              aria-label={`Télécharger ${file.name}`}
+                              className="p-1.5 text-zinc-500 hover:text-zinc-950 hover:bg-zinc-200/70 rounded-lg transition-colors"
+                            >
+                              <Download className="w-3.5 h-3.5" />
+                            </a>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeletePath(file.relativePath)}
+                              title="Supprimer ce fichier"
+                              aria-label={`Supprimer ${file.name}`}
+                              className="p-1.5 text-zinc-500 hover:text-red-700 hover:bg-red-50 rounded-lg transition-colors"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </>
+                        )}
+                      </div>
                     )}
                   </div>
                 );
@@ -1266,6 +1435,11 @@ export function ChatRunPanel({ onOpenApiSettings }: ChatRunPanelProps) {
           )}
         </div>
       )}
+      <WorkspacePreviewModal
+        apiBaseUrl={apiBaseUrl}
+        filePath={previewFilePath}
+        onClose={() => setPreviewFilePath(null)}
+      />
     </div>
   );
 }
